@@ -15,6 +15,10 @@ Environment:
                         CITIZEN_DEVICE_SECRET); otherwise generated + printed
 
 Generated secrets are shown once and stored only as argon2 hashes.
+
+With APP_ENV=production nothing is generated: SEED_ADMIN_EMAIL,
+SEED_ADMIN_PASSWORD and every <TYPE>_DEVICE_SECRET must be set, and
+SEED_DEMO is refused.
 """
 
 import os
@@ -54,16 +58,37 @@ def _user(db: Session, email: str, password: str, role: RoleEnum, agency: Agency
 def _device(db: Session, source_type: str, agency: Agency) -> tuple[str, str | None]:
     device_id = f"{source_type}-default"
     if db.scalar(select(Device).where(Device.device_id == device_id)):
-        return device_id, None
-    secret = os.environ.get(f"{source_type.upper()}_DEVICE_SECRET") or secrets.token_urlsafe(32)
+        return device_id, False, None
+    env_secret = os.environ.get(f"{source_type.upper()}_DEVICE_SECRET")
+    secret = env_secret or secrets.token_urlsafe(32)
     db.add(Device(
         device_id=device_id, hashed_secret=hash_password(secret),
         agency_id=agency.id, source_type=source_type,
     ))
-    return device_id, secret
+    # Only a secret generated here is returned for printing; one supplied via
+    # the environment is never echoed (it would end up in deploy logs).
+    return device_id, True, (None if env_secret else secret)
+
+
+def _check_production_env(device_types: list[str]) -> None:
+    """In production nothing may be generated-and-printed (it would land in
+    the host's logs) and no demo accounts may be created: every credential
+    must come from the environment. Names the missing variable, never a value."""
+    if os.environ.get("SEED_DEMO") == "1":
+        raise SystemExit("seed: SEED_DEMO=1 is not allowed when APP_ENV=production")
+    required = ["SEED_ADMIN_EMAIL", "SEED_ADMIN_PASSWORD"] + [f"{t.upper()}_DEVICE_SECRET" for t in device_types]
+    missing = [name for name in required if not os.environ.get(name)]
+    if missing:
+        raise SystemExit(f"seed: set {', '.join(missing)} (required when APP_ENV=production)")
+    if len(os.environ["SEED_ADMIN_PASSWORD"]) < 12:
+        raise SystemExit("seed: SEED_ADMIN_PASSWORD must be at least 12 characters in production")
 
 
 def run() -> None:
+    if os.environ.get("APP_ENV") == "production":
+        _check_production_env(
+            [t.strip() for t in os.environ.get("SEED_DEVICES", "citizen,iot").split(",") if t.strip()]
+        )
     admin_email = os.environ.get("SEED_ADMIN_EMAIL", "admin@example.com")
     admin_password = os.environ.get("SEED_ADMIN_PASSWORD")
     generated_password = admin_password is None
@@ -94,9 +119,11 @@ def run() -> None:
                 print("demo data:    resources seeded")
 
         for source_type in device_types:
-            device_id, secret = _device(db, source_type, primary)
-            if secret:
-                print(f"device:       {device_id}  secret: {secret}  (shown once)")
+            device_id, created, generated = _device(db, source_type, primary)
+            if generated:
+                print(f"device:       {device_id}  secret: {generated}  (shown once)")
+            elif created:
+                print(f"device:       {device_id}  created (secret from environment)")
             else:
                 print(f"device:       {device_id} already exists (unchanged)")
 
