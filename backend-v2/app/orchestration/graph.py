@@ -1,7 +1,7 @@
 """LangGraph wiring (Phase 16). The graph shape is still a chain (same
 data dependency as V1), but unlike V1 each node is conditionally skipped
 by `conditions.should_run` rather than unconditionally executed — see
-`docs/BACKEND_V2_MIGRATION.md` for why this isn't the "uncontrolled
+`docs/archive/BACKEND_V2_MIGRATION.md` for why this isn't the "uncontrolled
 autonomous loop" the spec warns against: it is a bounded, acyclic,
 human-supervised chain that always terminates."""
 
@@ -12,6 +12,7 @@ import uuid
 from langgraph.graph import END, StateGraph
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.incidents.service import IncidentService
 from app.infrastructure.database import session_scope
 from app.infrastructure.llm import get_llm_service
@@ -98,8 +99,11 @@ def _worker_loop(stop_event: threading.Event) -> None:
     """Drains the ingestion queue in a background thread (Phase 16) so the
     HTTP ingestion request never blocks on agent/LLM execution."""
     queue = get_queue_service()
+    # Each idle BRPOP is one Redis command; metered hosts (Upstash) bill per
+    # command, so production raises this. A job still returns immediately.
+    block_seconds = get_settings().queue_block_seconds
     while not stop_event.is_set():
-        job = queue.dequeue(timeout=1.0)
+        job = queue.dequeue(timeout=block_seconds)
         if job is None:
             continue
         try:

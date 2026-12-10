@@ -4,7 +4,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     queue_backend: Literal["memory", "redis"] = "memory"
+    # How long the worker's BRPOP blocks when the queue is empty. Only affects
+    # idle Redis command volume (and shutdown latency), not job latency.
+    queue_block_seconds: float = 1.0
 
     routing_provider: Literal["fallback", "osrm"] = "fallback"
     osrm_url: str | None = None
@@ -39,6 +42,42 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
 
     map_provider: str = "leaflet"
+
+    pollers_enabled: bool = False
+    poll_interval_seconds: int = 300
+    poller_min_magnitude: float = 2.5
+    # "name:lat:lon,name:lat:lon,..." -- string, not list, so pydantic-settings
+    # doesn't try to JSON-parse a plain CSV env var (see cors_origins above).
+    poller_points: str = "Erode:11.341:77.7172,Chennai:13.0827:80.2707,Mumbai:19.0760:72.8777"
+    # "min_lon,min_lat,max_lon,max_lat" -- same ordering as SatelliteEvent.area_bounds.
+    poller_bbox: str = "68,6,98,38"
+
+    @property
+    def poller_points_list(self) -> list[tuple[str, float, float]]:
+        points = []
+        for entry in self.poller_points.split(","):
+            if not entry.strip():
+                continue
+            name, lat, lon = entry.split(":")
+            points.append((name.strip(), float(lat), float(lon)))
+        return points
+
+    @property
+    def poller_bbox_tuple(self) -> tuple[float, float, float, float]:
+        min_lon, min_lat, max_lon, max_lat = (float(v) for v in self.poller_bbox.split(","))
+        return min_lon, min_lat, max_lon, max_lat
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_psycopg3_driver(cls, url: str) -> str:
+        # Hosted Postgres (Neon, Render, Heroku-style) hands out bare
+        # postgres:// or postgresql:// URLs; SQLAlchemy maps those to
+        # psycopg2, which isn't installed. Pin the psycopg (v3) driver and keep
+        # the query string (e.g. Neon's sslmode=require) untouched.
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix):]
+        return url
 
     @model_validator(mode="after")
     def _require_jwt_secret_outside_dev(self) -> "Settings":
@@ -53,6 +92,16 @@ class Settings(BaseSettings):
             "JWT_SECRET is required when APP_ENV is not 'development'. "
             "Refusing to start with no secret configured."
         )
+
+    @model_validator(mode="after")
+    def _require_strong_secret_in_production(self) -> "Settings":
+        if self.app_env == "production" and self.jwt_secret and (
+            len(self.jwt_secret) < 32 or "change-me" in self.jwt_secret.lower()
+        ):
+            raise RuntimeError(
+                "JWT_SECRET must be at least 32 characters and not a placeholder when APP_ENV=production."
+            )
+        return self
 
     @property
     def cors_origins_list(self) -> list[str]:

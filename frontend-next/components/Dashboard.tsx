@@ -7,12 +7,31 @@ import type { Recommendation } from "@/lib/types";
 import MapView from "./MapView";
 import LayersToggle, { type LayersVisible } from "./LayersToggle";
 import DashboardGrid, { type TileDef } from "./DashboardGrid";
-import AlertsPanel from "./AlertsPanel";
+import AlertsPanel, { isAlert } from "./AlertsPanel";
 import RecommendationsPanel from "./RecommendationsPanel";
 import SituationPanel from "./SituationPanel";
 import ResourcesPanel from "./ResourcesPanel";
 import CitizenInboxPanel from "./CitizenInboxPanel";
 import IngestForm from "./IngestForm";
+import MapLegend from "./MapLegend";
+
+// Alerts arrive over the WebSocket, so the Alerts tile shows whether that
+// socket is up. wsStatus is "live" when connected; anything else (connecting…,
+// reconnecting…) is shown as-is in amber.
+function ConnectionBadge({ wsStatus }: { wsStatus: string }) {
+  const live = wsStatus === "live";
+  const color = live ? "var(--sev-low)" : "var(--sev-moderate)";
+  return (
+    <span
+      role="status"
+      className="flex items-center gap-1.5 font-console-label-caps text-[10px] font-semibold uppercase tracking-[0.08em]"
+      style={{ color }}
+    >
+      <span className="h-1.5 w-1.5 rounded-full" style={{ background: "currentColor" }} />
+      {live ? "Connected" : wsStatus}
+    </span>
+  );
+}
 
 // /command body (plan Phase M carries this over unchanged; trimming it down
 // to the cockpit spec -- top-3 alerts only, etc. -- is Phase O, not this one).
@@ -43,6 +62,8 @@ export default function Dashboard() {
     (r) => r.severity >= 0.85 && r.status === "pending"
   ).length;
 
+  const alertCount = recommendations.filter(isAlert).length;
+
   const tiles: TileDef[] = [
     {
       key: "layers",
@@ -52,6 +73,8 @@ export default function Dashboard() {
     {
       key: "alerts",
       title: "Alerts",
+      badge: <ConnectionBadge wsStatus={wsStatus} />,
+      empty: alertCount === 0,
       content: (
         <AlertsPanel
           recommendations={recommendations}
@@ -62,10 +85,10 @@ export default function Dashboard() {
     {
       key: "recs",
       title: "Recommendations",
+      empty: recommendations.length === 0,
       content: (
         <RecommendationsPanel
           recommendations={recommendations}
-          wsStatus={wsStatus}
           onDecided={(r) => ingestRecommendations([r])}
         />
       ),
@@ -73,6 +96,7 @@ export default function Dashboard() {
     {
       key: "situation",
       title: "Situation Summary",
+      empty: !incidentState?.["AG-8"],
       content: <SituationPanel summary={incidentState?.["AG-8"] as Recommendation | undefined} />,
     },
     {
@@ -83,6 +107,7 @@ export default function Dashboard() {
     {
       key: "citizen",
       title: "Citizen Reports",
+      empty: citizenReports.length === 0,
       content: <CitizenInboxPanel reports={citizenReports} />,
     },
   ];
@@ -92,11 +117,11 @@ export default function Dashboard() {
       <button
         onClick={() => setEditMode((v) => !v)}
         aria-pressed={editMode}
-        className={`absolute top-3 right-3 z-40 flex cursor-pointer items-center gap-2 rounded-lg border px-console-md py-console-sm font-console-label-caps text-console-label-caps backdrop-blur-md transition-colors ${
+        className={`absolute top-2 right-3 z-40 hidden cursor-pointer items-center gap-2 rounded-lg border px-console-md py-console-sm font-console-body-sm text-[12px] font-semibold backdrop-blur-md transition-colors ${
           editMode
             ? "border-console-primary bg-console-primary/20 text-console-on-surface"
             : "border-console-outline-variant/30 bg-console-surface-container/80 text-console-on-surface hover:bg-console-surface-bright/80"
-        }`}
+        } md:flex`}
       >
         {editMode ? "Lock layout" : "Edit layout"}
       </button>
@@ -106,6 +131,7 @@ export default function Dashboard() {
         severityGeojson={severityGeojson}
         layersVisible={layersVisible}
       />
+      <MapLegend />
       <DashboardGrid tiles={tiles} editMode={editMode} role={user.role} />
       {/* Screen readers announce new critical alerts even when the operator
           isn't looking at the panel (UX_DESIGN §6). */}
