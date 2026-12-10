@@ -1,0 +1,51 @@
+# Render Blueprint for backend-v2 (FastAPI). Frontend is on Vercel, Postgres on
+# Neon, Redis on Upstash. Values marked `sync: false` are typed into the Render
+# dashboard when the Blueprint is applied; they are never stored in this repo.
+services:
+  - type: web
+    name: autonomous-multi-agent-ai-api
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: deploy/live
+    rootDir: backend-v2
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health/live
+    autoDeployTrigger: commit
+    # One instance only: the agent queue worker runs inside the API process.
+    numInstances: 1
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true # random 256-bit value, never typed or shown
+      - key: DATABASE_URL
+        sync: false # Neon connection string (postgresql://...?sslmode=require)
+      - key: REDIS_URL
+        sync: false # Upstash TLS URL, must start with rediss://
+      - key: QUEUE_BACKEND
+        value: redis
+      - key: QUEUE_BLOCK_SECONDS
+        value: "20" # fewer idle Redis commands (Upstash bills per command)
+      - key: CORS_ORIGINS
+        sync: false # exact Vercel origin(s), comma-separated, no trailing slash
+      - key: POLLERS_ENABLED
+        value: "false"
+      - key: POLL_INTERVAL_SECONDS
+        value: "300"
+      - key: POLLER_MIN_MAGNITUDE
+        value: "2.5"
+      - key: GROQ_API_KEY
+        sync: false # optional; leave empty for rule-based agents
+      # First-boot seed: one admin + the citizen device, all from env.
+      - key: SEED_ON_START
+        value: "1"
+      - key: SEED_DEVICES
+        value: citizen
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false # 12+ characters
+      - key: CITIZEN_DEVICE_SECRET
+        sync: false # same value goes into Vercel's CITIZEN_DEVICE_SECRET
