@@ -4,7 +4,7 @@
 from functools import lru_cache
 from typing import Literal
 
-from pydantic import model_validator
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -32,6 +32,9 @@ class Settings(BaseSettings):
     cors_origins: str = "http://localhost:3000"
 
     queue_backend: Literal["memory", "redis"] = "memory"
+    # How long the worker's BRPOP blocks when the queue is empty. Only affects
+    # idle Redis command volume (and shutdown latency), not job latency.
+    queue_block_seconds: float = 1.0
 
     routing_provider: Literal["fallback", "osrm"] = "fallback"
     osrm_url: str | None = None
@@ -63,6 +66,18 @@ class Settings(BaseSettings):
     def poller_bbox_tuple(self) -> tuple[float, float, float, float]:
         min_lon, min_lat, max_lon, max_lat = (float(v) for v in self.poller_bbox.split(","))
         return min_lon, min_lat, max_lon, max_lat
+
+    @field_validator("database_url")
+    @classmethod
+    def _use_psycopg3_driver(cls, url: str) -> str:
+        # Hosted Postgres (Neon, Render, Heroku-style) hands out bare
+        # postgres:// or postgresql:// URLs; SQLAlchemy maps those to
+        # psycopg2, which isn't installed. Pin the psycopg (v3) driver and keep
+        # the query string (e.g. Neon's sslmode=require) untouched.
+        for prefix in ("postgres://", "postgresql://"):
+            if url.startswith(prefix):
+                return "postgresql+psycopg://" + url[len(prefix):]
+        return url
 
     @model_validator(mode="after")
     def _require_jwt_secret_outside_dev(self) -> "Settings":
