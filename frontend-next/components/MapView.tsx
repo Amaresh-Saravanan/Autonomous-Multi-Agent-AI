@@ -15,7 +15,6 @@ import type {
   ResourceCategory,
   ResourcesResponse,
 } from "@/lib/types";
-import { MOCK_STATIONS, SOURCE_COLORS, SOURCE_LABELS } from "@/lib/mock-data-sources";
 
 // maplibre-gl builds its worker URL as `new URL("./maplibre-gl-worker.mjs",
 // import.meta.url)` with a dynamically constructed filename, which bundlers
@@ -104,17 +103,12 @@ function resourceMarkerEl(category: ResourceCategory, color: string): HTMLElemen
   return wrapMarker(box);
 }
 
-function sourceMarkerEl(color: string): HTMLElement {
-  const diamond = document.createElement("div");
-  diamond.style.cssText = `width:10px;height:10px;box-sizing:border-box;background:${color};border:2px solid ${MARKER_GAP};transform:rotate(45deg);`;
-  return wrapMarker(diamond);
-}
 
 interface MapViewProps {
   resources: ResourcesResponse | null;
   recommendations: Recommendation[];
   severityGeojson: GeoJSON.FeatureCollection | null;
-  layersVisible: { severity: boolean; routes: boolean; resources: boolean; dataSources: boolean };
+  layersVisible: { severity: boolean; routes: boolean; resources: boolean };
   // Optional: incident pins (tracker 3.11.5 /map). Dashboard's /command usage
   // omits these and behaves exactly as before.
   incidents?: IncidentSummary[];
@@ -173,7 +167,6 @@ export default function MapView({
   const resourceMarkersRef = useRef<Marker[]>([]);
   const incidentMarkersRef = useRef<Marker[]>([]);
   const recMarkersRef = useRef<Map<string, Marker>>(new Map());
-  const dataSourceMarkersRef = useRef<Marker[]>([]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -226,20 +219,6 @@ export default function MapView({
           "line-width": 3,
         },
       });
-      // Data source station pins — mock telemetry origins, static positions
-      // (lib/mock-data-sources.ts); fine to add once at map load since they
-      // don't depend on any fetched prop. Initial visibility is applied here
-      // directly (not left to the toggle effect below) since pages that
-      // never change layersVisible.dataSources after mount (e.g. RoutesPage)
-      // would otherwise never get a second effect run to apply it.
-      dataSourceMarkersRef.current = MOCK_STATIONS.map((station) => {
-        const marker = new Marker({ element: sourceMarkerEl(SOURCE_COLORS[station.source_type]) })
-          .setLngLat([station.lon, station.lat])
-          .setPopup(new Popup({ offset: 14 }).setText(`${SOURCE_LABELS[station.source_type]}: ${station.label}`))
-          .addTo(map);
-        marker.getElement().style.display = layersVisible.dataSources ? "" : "none";
-        return marker;
-      });
       loadedRef.current = true;
     });
 
@@ -272,26 +251,6 @@ export default function MapView({
       );
     });
   }, [resources]);
-
-  // Periodic pulse on a random data-source station — simulates a call just
-  // landing, so the mock stations read as live without needing a real feed.
-  useEffect(() => {
-    const pulseId = setInterval(() => {
-      const markers = dataSourceMarkersRef.current;
-      if (markers.length === 0) return;
-      const el = markers[Math.floor(Math.random() * markers.length)].getElement();
-      el.classList.add("pulse-glow");
-      setTimeout(() => el.classList.remove("pulse-glow"), 1200);
-    }, 2500);
-    return () => clearInterval(pulseId);
-  }, []);
-
-  // Data source layer visibility toggle
-  useEffect(() => {
-    dataSourceMarkersRef.current.forEach((m) => {
-      m.getElement().style.display = layersVisible.dataSources ? "" : "none";
-    });
-  }, [layersVisible.dataSources]);
 
   // Incident pins (tracker 3.11.5 /map) — plots every known incident from
   // GET /incidents, not just ones with a live recommendation this session.
@@ -404,9 +363,24 @@ export default function MapView({
     });
   }, [recommendations]);
 
-  // MapLibre sets this element's inline `position` to "relative" itself,
-  // overriding a Tailwind `absolute` class — so size it with h-full/w-full
-  // instead of inset-0, which works regardless of the position value as long
-  // as the parent (Dashboard's `relative h-screen` div) has a definite height.
-  return <div ref={containerRef} className="absolute inset-0 h-full w-full" />;
+  const hasIncidents =
+    (incidents ?? []).some((inc) => inc.lat != null && inc.lon != null) ||
+    recommendations.some((rec) => rec.geo != null);
+
+  return (
+    <>
+      {/* MapLibre sets this element's inline `position` to "relative" itself,
+          overriding a Tailwind `absolute` class, so it is sized with
+          h-full/w-full; the parent must have a definite height. */}
+      <div ref={containerRef} className="absolute inset-0 h-full w-full" />
+      {!hasIncidents && (
+        <div
+          role="status"
+          className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-console-outline-variant/40 bg-console-surface/90 px-console-md py-1 font-console-body-sm text-[11px] text-console-on-surface-variant shadow-lg backdrop-blur-xl"
+        >
+          No active incidents
+        </div>
+      )}
+    </>
+  );
 }

@@ -4,7 +4,7 @@ export default function MapLegend() {
   return (
     <div
       aria-label="Map legend"
-      className="pointer-events-none absolute bottom-[72px] left-1/2 z-30 flex h-[34px] -translate-x-1/2 items-center gap-console-lg rounded-full border border-console-outline-variant/40 bg-console-surface/90 px-console-lg font-console-body-sm text-[11px] text-console-on-surface-variant shadow-lg backdrop-blur-xl"
+      className="pointer-events-none absolute bottom-[72px] left-1/2 z-30 hidden h-[34px] md:flex -translate-x-1/2 items-center gap-console-lg rounded-full border border-console-outline-variant/40 bg-console-surface/90 px-console-lg font-console-body-sm text-[11px] text-console-on-surface-variant shadow-lg backdrop-blur-xl"
     >
       <span className="flex items-center gap-1.5">
         <span

@@ -7,7 +7,7 @@ import type { Recommendation } from "@/lib/types";
 import MapView from "./MapView";
 import LayersToggle, { type LayersVisible } from "./LayersToggle";
 import DashboardGrid, { type TileDef } from "./DashboardGrid";
-import AlertsPanel from "./AlertsPanel";
+import AlertsPanel, { isAlert } from "./AlertsPanel";
 import RecommendationsPanel from "./RecommendationsPanel";
 import SituationPanel from "./SituationPanel";
 import ResourcesPanel from "./ResourcesPanel";
@@ -53,7 +53,6 @@ export default function Dashboard() {
     severity: true,
     routes: true,
     resources: true,
-    dataSources: true,
   });
   const [editMode, setEditMode] = useState(false);
 
@@ -62,6 +61,8 @@ export default function Dashboard() {
   const criticalPending = recommendations.filter(
     (r) => r.severity >= 0.85 && r.status === "pending"
   ).length;
+
+  const alertCount = recommendations.filter(isAlert).length;
 
   const tiles: TileDef[] = [
     {
@@ -73,6 +74,7 @@ export default function Dashboard() {
       key: "alerts",
       title: "Alerts",
       badge: <ConnectionBadge wsStatus={wsStatus} />,
+      empty: alertCount === 0,
       content: (
         <AlertsPanel
           recommendations={recommendations}
@@ -83,6 +85,7 @@ export default function Dashboard() {
     {
       key: "recs",
       title: "Recommendations",
+      empty: recommendations.length === 0,
       content: (
         <RecommendationsPanel
           recommendations={recommendations}
@@ -93,6 +96,7 @@ export default function Dashboard() {
     {
       key: "situation",
       title: "Situation Summary",
+      empty: !incidentState?.["AG-8"],
       content: <SituationPanel summary={incidentState?.["AG-8"] as Recommendation | undefined} />,
     },
     {
@@ -103,6 +107,7 @@ export default function Dashboard() {
     {
       key: "citizen",
       title: "Citizen Reports",
+      empty: citizenReports.length === 0,
       content: <CitizenInboxPanel reports={citizenReports} />,
     },
   ];
@@ -112,11 +117,11 @@ export default function Dashboard() {
       <button
         onClick={() => setEditMode((v) => !v)}
         aria-pressed={editMode}
-        className={`absolute top-3 right-3 z-40 flex cursor-pointer items-center gap-2 rounded-lg border px-console-md py-console-sm font-console-body-sm text-[12px] font-semibold backdrop-blur-md transition-colors ${
+        className={`absolute top-2 right-3 z-40 hidden cursor-pointer items-center gap-2 rounded-lg border px-console-md py-console-sm font-console-body-sm text-[12px] font-semibold backdrop-blur-md transition-colors ${
           editMode
             ? "border-console-primary bg-console-primary/20 text-console-on-surface"
             : "border-console-outline-variant/30 bg-console-surface-container/80 text-console-on-surface hover:bg-console-surface-bright/80"
-        }`}
+        } md:flex`}
       >
         {editMode ? "Lock layout" : "Edit layout"}
       </button>

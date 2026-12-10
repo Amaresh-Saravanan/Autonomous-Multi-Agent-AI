@@ -15,6 +15,14 @@ export default function RecommendationsPanel({
     b.created_at.localeCompare(a.created_at)
   );
 
+  if (sorted.length === 0) {
+    return (
+      <div className="font-console-body-sm text-console-body-sm text-console-on-surface-variant">
+        No recommendations yet.
+      </div>
+    );
+  }
+
   return (
     <div className="pt-1">
       <AnimatePresence initial={false}>

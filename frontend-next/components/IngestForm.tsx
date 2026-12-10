@@ -32,7 +32,7 @@ export default function IngestForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="absolute bottom-4 left-4 z-30 flex items-center gap-console-sm rounded-xl border border-console-primary/30 bg-console-surface/90 px-console-md py-console-sm font-console-body-compact text-console-body-compact text-console-on-surface-variant shadow-2xl backdrop-blur-xl"
+      className="absolute bottom-4 left-4 z-30 hidden items-center md:flex gap-console-sm rounded-xl border border-console-primary/30 bg-console-surface/90 px-console-md py-console-sm font-console-body-compact text-console-body-compact text-console-on-surface-variant shadow-2xl backdrop-blur-xl"
     >
       Simulate water-level reading:{" "}
       <input
