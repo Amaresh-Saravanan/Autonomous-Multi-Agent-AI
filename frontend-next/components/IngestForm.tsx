@@ -2,26 +2,37 @@
 
 import { useState, type FormEvent } from "react";
 import { ingestWaterLevel } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
 
 export default function IngestForm({
   onIngested,
 }: {
   onIngested: (incidentId: string) => void;
 }) {
+  const { token, user } = useAuth();
   const [reading, setReading] = useState("5.5");
+  const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     // V2: the response only confirms acceptance (202) — recommendations
     // arrive later over the WS once the agent chain actually runs.
-    const body = await ingestWaterLevel(parseFloat(reading));
-    onIngested(body.incident_id);
+    setError(null);
+    try {
+      const body = await ingestWaterLevel(token, parseFloat(reading));
+      onIngested(body.incident_id);
+    } catch {
+      setError("Demo sensor unavailable");
+    }
   }
+
+  // The demo sensor is a server-side operator+ tool (see /api/demo-ingest).
+  if (!user || user.role === "viewer") return null;
 
   return (
     <form
       onSubmit={handleSubmit}
-      className="absolute bottom-4 left-4 z-30 flex items-center gap-console-sm rounded-xl border border-console-primary/30 bg-console-surface/90 px-console-md py-console-sm font-console-body-compact text-console-body-compact text-console-on-surface-variant shadow-2xl backdrop-blur-xl"
+      className="absolute bottom-4 left-4 z-30 hidden items-center md:flex gap-console-sm rounded-xl border border-console-primary/30 bg-console-surface/90 px-console-md py-console-sm font-console-body-compact text-console-body-compact text-console-on-surface-variant shadow-2xl backdrop-blur-xl"
     >
       Simulate water-level reading:{" "}
       <input
@@ -37,6 +48,7 @@ export default function IngestForm({
       >
         Send critical spike
       </button>
+      {error && <span className="text-console-error">{error}</span>}
     </form>
   );
 }
