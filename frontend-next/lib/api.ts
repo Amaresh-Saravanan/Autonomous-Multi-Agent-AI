@@ -432,3 +432,60 @@ export async function rejectAccessRequest(token: string | null, id: string): Pro
   const res = await authFetch(`${API_BASE}/api/v1/access/requests/${id}/reject`, token, { method: "POST" });
   if (!res.ok) throw new Error(`reject failed: ${res.status}`);
 }
+
+// ---------------------------------------------------------------------------
+// Data pollers (admin-only): background pulls from public feeds. Status is
+// in-memory per backend process, so it resets when the backend restarts.
+// ---------------------------------------------------------------------------
+
+export const POLL_SOURCES = ["open_meteo", "usgs", "gdacs"] as const;
+export type PollSource = (typeof POLL_SOURCES)[number];
+
+export interface PollSourceStatus {
+  last_run: string | null;
+  last_count: number;
+  last_error: string | null;
+}
+
+// Sources that have never run are absent from the backend's response.
+export type PollStatusMap = Partial<Record<PollSource, PollSourceStatus>>;
+
+export interface PollResult {
+  fetched: number;
+  ingested: number;
+  skipped_duplicate: number;
+  error: string | null;
+}
+
+// Thrown with the HTTP status so callers can tell "not an admin" (403) apart
+// from "backend unreachable" (status 0).
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+  }
+}
+
+async function pollRequest(url: string, token: string | null, opts: RequestInit = {}): Promise<Response> {
+  let res: Response;
+  try {
+    res = await authFetch(url, token, opts);
+  } catch {
+    throw new ApiError("Backend unreachable", 0);
+  }
+  if (!res.ok) throw new ApiError(`poll request failed: ${res.status}`, res.status);
+  return res;
+}
+
+export async function fetchPollStatus(token: string | null): Promise<PollStatusMap> {
+  const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/status`, token);
+  const body = (await res.json()) as PollStatusMap;
+  for (const entry of Object.values(body)) {
+    if (entry?.last_run) entry.last_run = utc(entry.last_run);
+  }
+  return body;
+}
+
+export async function triggerPoll(token: string | null, source: PollSource): Promise<PollResult> {
+  const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/${source}`, token, { method: "POST" });
+  return res.json();
+}
