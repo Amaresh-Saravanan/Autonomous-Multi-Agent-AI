@@ -46,8 +46,8 @@ export default function ConsoleTopbar({ onMenuClick }: { onMenuClick?: () => voi
   const live = wsStatus === "live";
 
   return (
-    <header className="flex h-12 items-center justify-between border-b border-console-outline-variant/30 bg-console-surface/80 px-console-lg backdrop-blur-xl">
-      <div className="flex items-center gap-console-md">
+    <header className="flex h-12 items-center justify-between border-b border-console-outline-variant/30 bg-console-surface/80 px-console-sm backdrop-blur-xl sm:px-console-lg">
+      <div className="flex min-w-0 items-center gap-console-sm sm:gap-console-md">
         <button
           onClick={onMenuClick}
           aria-label="Toggle navigation"
@@ -64,7 +64,7 @@ export default function ConsoleTopbar({ onMenuClick }: { onMenuClick?: () => voi
           </span>
         </div>
         <span
-          className="font-console-data-tabular text-[12px] text-console-on-surface-variant"
+          className="hidden font-console-data-tabular text-[12px] text-console-on-surface-variant sm:inline"
           suppressHydrationWarning
         >
           {clock}
@@ -88,7 +88,7 @@ export default function ConsoleTopbar({ onMenuClick }: { onMenuClick?: () => voi
           </span>
         )}
       </div>
-      <div className="flex items-center gap-console-sm">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-console-sm">
         <div
           role="status"
           className="flex h-7 items-center gap-2 rounded-full border px-3 font-console-label-caps text-[11px] font-semibold uppercase tracking-[0.08em]"
@@ -125,7 +125,7 @@ export default function ConsoleTopbar({ onMenuClick }: { onMenuClick?: () => voi
         <ThemeToggle />
         {user && (
           <>
-            <div className="mx-1 h-5 w-px bg-console-outline-variant/40" />
+            <div className="mx-1 hidden h-5 w-px bg-console-outline-variant/40 sm:block" />
             <div className="flex items-center gap-console-md">
               <div
                 aria-hidden
