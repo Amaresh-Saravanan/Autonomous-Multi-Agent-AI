@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { useAuth } from "@/lib/auth-context";
+import { DEMO_ROLES, MOCK_MODE, type DemoRole } from "@/lib/api";
 import ThemeToggle from "@/components/ThemeToggle";
 
 // Dedicated login page (tracker 3.11.2) — split-screen per UX_DESIGN.md
@@ -11,15 +12,22 @@ import ThemeToggle from "@/components/ThemeToggle";
 // redirects to /command for every role; role-specific landing pages
 // (medical -> /medical, field coordinator -> /routes) are noted in the
 // spec as a future default once those pages exist (tracker 3.11.6).
+// Demo mode lands each role on its usual page; real sign-in is unchanged.
+const DEMO_LANDING: Record<DemoRole, string> = {
+  admin: "/command",
+  operator: "/recommendations",
+  viewer: "/alerts",
+};
+
 export default function LoginPage() {
-  const { user, login, loginError } = useAuth();
+  const { user, login, loginDemo, loginError } = useAuth();
   const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    if (user) router.replace("/command");
+    if (user) router.replace(MOCK_MODE ? DEMO_LANDING[user.role] : "/command");
   }, [user, router]);
 
   async function handleSubmit(e: FormEvent) {
@@ -70,6 +78,26 @@ export default function LoginPage() {
       <div className="flex flex-1 items-center justify-center px-6 py-12">
         <div className="glass-panel w-full max-w-sm p-8">
           <h2 className="text-lg font-semibold text-(--text-primary)">Sign in</h2>
+          {MOCK_MODE ? (
+            <>
+              <p className="mt-1 text-xs text-(--text-muted)">
+                Demo mode: pick a role. No account or password needed.
+              </p>
+              <div className="mt-4 flex flex-col gap-2">
+                {DEMO_ROLES.map((role) => (
+                  <button
+                    key={role}
+                    type="button"
+                    onClick={() => loginDemo(role)}
+                    className="cursor-pointer rounded-md border border-(--accent) bg-(--accent)/20 py-2 text-sm font-medium text-(--text-primary) hover:bg-(--accent)/30"
+                  >
+                    Continue as demo {role[0].toUpperCase() + role.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+          <>
           <p className="mt-1 text-xs text-(--text-muted)">
             Sign in with your command center email.
           </p>
@@ -108,6 +136,8 @@ export default function LoginPage() {
               {submitting ? "Signing in…" : "Log in"}
             </button>
           </form>
+          </>
+          )}
           <div className="mt-5 flex justify-between text-xs text-(--text-muted)">
             <Link href="/signup" className="hover:text-(--text-primary)">
               Request access

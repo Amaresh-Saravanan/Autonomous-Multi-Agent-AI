@@ -8,7 +8,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { AUTH_EXPIRED_EVENT, login as apiLogin } from "./api";
+import { AUTH_EXPIRED_EVENT, MOCK_MODE, demoLogin, login as apiLogin, type DemoRole } from "./api";
+import DemoBanner from "@/components/DemoBanner";
 import type { CurrentUser } from "./types";
 
 interface AuthContextValue {
@@ -16,6 +17,8 @@ interface AuthContextValue {
   user: CurrentUser | null;
   loginError: string | null;
   login: (email: string, password: string) => Promise<void>;
+  // Demo mode only (NEXT_PUBLIC_MOCK_DATA=true): signs in as a role with no backend.
+  loginDemo: (role: DemoRole) => void;
   logout: () => void;
   markPasswordChanged: () => void;
 }
@@ -106,6 +109,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const loginDemo = useCallback((role: DemoRole) => {
+    if (!MOCK_MODE) return;
+    const { accessToken, user: nextUser } = demoLogin(role);
+    try {
+      localStorage.setItem(TOKEN_KEY, accessToken);
+      localStorage.setItem(USER_KEY, JSON.stringify(nextUser));
+    } catch {
+      /* storage unavailable — session lasts until reload */
+    }
+    setToken(accessToken);
+    setUser(nextUser);
+    setLoginError(null);
+  }, []);
+
   const markPasswordChanged = useCallback(() => {
     setUser((u) => {
       if (!u) return u;
@@ -122,8 +139,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (!hydrated) return null;
 
   return (
-    <AuthContext.Provider value={{ token, user, loginError, login, logout, markPasswordChanged }}>
+    <AuthContext.Provider value={{ token, user, loginError, login, loginDemo, logout, markPasswordChanged }}>
       {children}
+      <DemoBanner />
     </AuthContext.Provider>
   );
 }

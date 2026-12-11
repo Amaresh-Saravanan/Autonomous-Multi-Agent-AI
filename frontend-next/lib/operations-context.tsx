@@ -12,12 +12,14 @@ import {
 import { useAuth } from "./auth-context";
 import {
   API_BASE,
+  MOCK_MODE,
   fetchCitizenReports,
   fetchIncidentState,
   fetchRecommendations,
   fetchResources,
   fetchSeverityGeojson,
 } from "./api";
+import { INC_1 } from "./mock-fixtures";
 import type {
   CitizenReport,
   IncidentState,
@@ -50,7 +52,7 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
   const [severityGeojson, setSeverityGeojson] = useState<GeoJSON.FeatureCollection | null>(null);
   const [incidentState, setIncidentState] = useState<IncidentState | null>(null);
   const [citizenReports, setCitizenReports] = useState<CitizenReport[]>([]);
-  const [wsStatus, setWsStatus] = useState("connecting…");
+  const [wsStatus, setWsStatus] = useState(MOCK_MODE ? "demo" : "connecting…");
   const currentIncidentRef = useRef<string | null>(null);
 
   const ingestRecommendations = useCallback((recs: Recommendation[]) => {
@@ -102,6 +104,14 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
     // shows an empty panel until the next live event arrives.
     fetchRecommendations(token).then(ingestRecommendations).catch(console.error);
     refreshCitizenReports().catch(console.error);
+    // Demo mode: one static load from fixtures, focused on the main demo
+    // incident. No WebSocket, no polling, nothing simulated.
+    if (MOCK_MODE) {
+      currentIncidentRef.current = INC_1;
+      fetchSeverityGeojson(token, INC_1).then(setSeverityGeojson).catch(console.error);
+      fetchIncidentState(token, INC_1).then(setIncidentState).catch(console.error);
+      return;
+    }
     const citizenPoll = setInterval(() => {
       refreshCitizenReports().catch(console.error);
     }, 15000);

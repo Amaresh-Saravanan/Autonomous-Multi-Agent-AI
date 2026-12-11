@@ -5,11 +5,13 @@
 // Timestamps are computed relative to module load so a demo run on any date
 // still reads as "just happened" instead of a fixed past date.
 
+import type { PollStatusMap } from "./api";
 import type {
   AccessRequest,
   AgencyOption,
   AgentHealth,
   AuditEntry,
+  CitizenChatReply,
   Conflict,
   CitizenReport,
   IncidentForecast,
@@ -220,9 +222,12 @@ export const MOCK_INCIDENTS: IncidentSummary[] = [
   },
 ];
 
-export function mockIncidentState(incidentId: string): IncidentState {
+export function mockIncidentState(
+  incidentId: string,
+  recs: Recommendation[] = MOCK_RECOMMENDATIONS
+): IncidentState {
   const state: IncidentState = { conflicts: MOCK_CONFLICTS[incidentId] ?? [] };
-  MOCK_RECOMMENDATIONS.filter((r) => r.incident_id === incidentId).forEach((r) => {
+  recs.filter((r) => r.incident_id === incidentId).forEach((r) => {
     state[r.agent_id] = r;
   });
   return state;
@@ -473,3 +478,18 @@ export const MOCK_AGENCIES: AgencyOption[] = [
   { id: "agency-1", name: "City Emergency Management" },
   { id: "agency-2", name: "Regional Health Department" },
 ];
+
+export const MOCK_POLL_STATUS: PollStatusMap = {
+  open_meteo: { last_run: minutesAgo(6), last_count: 4, last_error: null },
+  usgs: { last_run: minutesAgo(11), last_count: 0, last_error: null },
+  gdacs: { last_run: minutesAgo(23), last_count: 2, last_error: null },
+};
+
+export const MOCK_CITIZEN_CHAT_REPLY: CitizenChatReply = {
+  reply:
+    "Demo reply: move to higher ground and avoid flooded roads. The nearest open shelter is Chennai Central Relief Shelter. Call 112 in an emergency.",
+  language: "en",
+  llm_used: false,
+  sources: ["shelter-1"],
+  language_fallback: false,
+};

@@ -15,6 +15,12 @@ import type {
   RecommendationStatus,
   ResourcesResponse,
 } from "./types";
+import * as fx from "./mock-fixtures";
+
+// Demo mode: NEXT_PUBLIC_MOCK_DATA is inlined at BUILD time. When it is
+// exactly "true", every function below answers from lib/mock-fixtures.ts and
+// makes no network call; any other value leaves the real API path untouched.
+export const MOCK_MODE = process.env.NEXT_PUBLIC_MOCK_DATA === "true";
 
 // Backend V2 base URL. NEXT_PUBLIC_* is inlined at BUILD time, so production
 // builds must set NEXT_PUBLIC_API_BASE; the localhost default is dev-only.
@@ -157,6 +163,66 @@ function toIncidentState(
 }
 
 // ---------------------------------------------------------------------------
+// Demo-mode store (MOCK_MODE only). An in-memory copy of the fixtures so
+// approve/reject/ingest visibly change the UI; nothing is persisted, a reload
+// starts over. Demo tokens are "demo-<role>" and carry no secret — they only
+// let the mock apply the same role/agency rules the backend enforces.
+// ---------------------------------------------------------------------------
+
+export type DemoRole = CurrentUser["role"];
+export const DEMO_ROLES: DemoRole[] = ["admin", "operator", "viewer"];
+const DEMO_AGENCY_ID = "city_emergency_mgmt";
+// Situation-level agents are visible to everyone (GLOBAL_AGENTS in backend-v2).
+const GLOBAL_AGENTS = new Set(["AG-1", "AG-2", "AG-8"]);
+
+const clone = <T>(v: T): T => structuredClone(v);
+
+const mockStore = {
+  recs: clone(fx.MOCK_RECOMMENDATIONS),
+  incidents: clone(fx.MOCK_INCIDENTS),
+  reports: clone(fx.mockCitizenReports()),
+  audit: clone(fx.MOCK_AUDIT_ENTRIES),
+  access: clone(fx.MOCK_ACCESS_REQUESTS),
+  poll: clone(fx.MOCK_POLL_STATUS),
+};
+
+function demoRole(token: string | null): DemoRole {
+  const r = token?.startsWith("demo-") ? token.slice(5) : "";
+  return (DEMO_ROLES as string[]).includes(r) ? (r as DemoRole) : "viewer";
+}
+
+function demoActor(token: string | null): string {
+  const role = demoRole(token);
+  return `${role}:demo-${role}`;
+}
+
+function requireDemoRole(token: string | null, min: DemoRole, what: string) {
+  const rank: Record<DemoRole, number> = { viewer: 0, operator: 1, admin: 2 };
+  if (rank[demoRole(token)] < rank[min]) throw new ApiError(`${what} failed: 403`, 403);
+}
+
+// Mirrors backend RBAC: resource-targeted agents are scoped to the owning
+// agency plus ADMIN; an unresolved agency stays ADMIN-only.
+function visibleToDemo(token: string | null, rec: Recommendation): boolean {
+  if (demoRole(token) === "admin" || GLOBAL_AGENTS.has(rec.agent_id)) return true;
+  return rec.target_agency === DEMO_AGENCY_ID;
+}
+
+export function demoLogin(role: DemoRole): LoginResult {
+  const label = role[0].toUpperCase() + role.slice(1);
+  return {
+    accessToken: `demo-${role}`,
+    user: {
+      username: `Demo ${label}`,
+      role,
+      agency: "City Emergency Management (demo)",
+      exp: Math.floor(Date.now() / 1000) + 8 * 3600,
+      mustChangePassword: false,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Auth
 // ---------------------------------------------------------------------------
 
@@ -175,6 +241,7 @@ function jwtExp(token: string): number {
 }
 
 export async function login(email: string, password: string): Promise<LoginResult> {
+  if (MOCK_MODE) throw new Error("demo mode: use a demo role to sign in");
   const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -217,6 +284,7 @@ export async function authFetch(
 // ---------------------------------------------------------------------------
 
 export async function fetchResources(token: string | null): Promise<ResourcesResponse> {
+  if (MOCK_MODE) return clone(fx.MOCK_RESOURCES);
   const res = await authFetch(`${API_BASE}/api/v1/resources`, token);
   if (!res.ok) throw new Error(`resources fetch failed: ${res.status}`);
   const body = (await res.json()) as ResourcesResponse;
@@ -226,12 +294,14 @@ export async function fetchResources(token: string | null): Promise<ResourcesRes
 }
 
 export async function fetchRecommendations(token: string | null): Promise<Recommendation[]> {
+  if (MOCK_MODE) return clone(mockStore.recs.filter((r) => visibleToDemo(token, r)));
   const res = await authFetch(`${API_BASE}/api/v1/recommendations`, token);
   if (!res.ok) throw new Error(`recommendations fetch failed: ${res.status}`);
   return ((await res.json()) as WireRecommendation[]).map(toRecommendation);
 }
 
 export async function fetchIncidents(token: string | null): Promise<IncidentSummary[]> {
+  if (MOCK_MODE) return clone(mockStore.incidents);
   const res = await authFetch(`${API_BASE}/api/v1/incidents`, token);
   if (!res.ok) throw new Error(`incidents fetch failed: ${res.status}`);
   return ((await res.json()) as WireIncident[]).map(toIncidentSummary);
@@ -241,18 +311,24 @@ export async function fetchIncidentState(
   token: string | null,
   incidentId: string
 ): Promise<IncidentState> {
+  if (MOCK_MODE) return clone(fx.mockIncidentState(incidentId, mockStore.recs));
   const res = await authFetch(`${API_BASE}/api/v1/incidents/${incidentId}/state`, token);
   if (!res.ok) throw new Error(`incident state fetch failed: ${res.status}`);
   return toIncidentState(incidentId, await res.json());
 }
 
 export async function fetchForecast(token: string | null, incidentId: string): Promise<IncidentForecast> {
+  if (MOCK_MODE) return clone(fx.mockForecast(incidentId));
   const res = await authFetch(`${API_BASE}/api/v1/incidents/${incidentId}/forecast`, token);
   if (!res.ok) throw new Error(`forecast fetch failed: ${res.status}`);
   return res.json();
 }
 
 export async function fetchAudit(token: string | null): Promise<AuditEntry[]> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "audit fetch");
+    return clone(mockStore.audit).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+  }
   const res = await authFetch(`${API_BASE}/api/v1/audit`, token);
   if (!res.ok) throw new Error(`audit fetch failed: ${res.status}`);
   const rows = ((await res.json()) as WireAudit[]).map(toAuditEntry);
@@ -261,12 +337,14 @@ export async function fetchAudit(token: string | null): Promise<AuditEntry[]> {
 }
 
 export async function fetchMetrics(token: string | null): Promise<MetricsSummary> {
+  if (MOCK_MODE) return clone(fx.MOCK_METRICS);
   const res = await authFetch(`${API_BASE}/api/v1/metrics`, token);
   if (!res.ok) throw new Error(`metrics fetch failed: ${res.status}`);
   return res.json();
 }
 
 export async function fetchAgentHealth(token: string | null): Promise<AgentHealth[]> {
+  if (MOCK_MODE) return clone(fx.MOCK_AGENT_HEALTH);
   const res = await authFetch(`${API_BASE}/api/v1/agents/health`, token);
   if (!res.ok) throw new Error(`agent health fetch failed: ${res.status}`);
   return res.json();
@@ -276,6 +354,9 @@ export async function fetchCitizenReports(
   token: string | null,
   incidentId?: string
 ): Promise<CitizenReport[]> {
+  if (MOCK_MODE) {
+    return clone(incidentId ? mockStore.reports.filter((r) => r.incident_id === incidentId) : mockStore.reports);
+  }
   const url = incidentId
     ? `${API_BASE}/api/v1/citizen/reports?incident_id=${encodeURIComponent(incidentId)}`
     : `${API_BASE}/api/v1/citizen/reports`;
@@ -285,6 +366,7 @@ export async function fetchCitizenReports(
 }
 
 export async function fetchSeverityGeojson(token: string | null, incidentId: string) {
+  if (MOCK_MODE) return clone(fx.mockSeverityGeojson(incidentId));
   const res = await authFetch(`${API_BASE}/api/v1/incidents/${incidentId}/severity`, token);
   if (!res.ok) throw new Error(`severity fetch failed: ${res.status}`);
   return res.json();
@@ -299,6 +381,23 @@ export async function decideRecommendation(
   recId: string,
   action: "approve" | "reject"
 ): Promise<Recommendation> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "operator", "decide");
+    const rec = mockStore.recs.find((r) => r.rec_id === recId && visibleToDemo(token, r));
+    if (!rec) throw new Error("decide failed: 404");
+    // Same rule as the backend: only a still-pending recommendation can be decided.
+    if (rec.status !== "pending") throw new Error("decide failed: 409");
+    rec.status = action === "approve" ? "approved" : "rejected";
+    mockStore.audit.push({
+      actor: demoActor(token),
+      action,
+      target: recId,
+      before: { status: "pending" },
+      after: { status: rec.status },
+      timestamp: new Date().toISOString(),
+    });
+    return clone(rec);
+  }
   const res = await authFetch(`${API_BASE}/api/v1/recommendations/${recId}/decide`, token, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -315,6 +414,7 @@ export async function decideRecommendation(
 // ---------------------------------------------------------------------------
 
 export async function postCitizenChat(message: string, language = "en"): Promise<CitizenChatReply> {
+  if (MOCK_MODE) return { ...clone(fx.MOCK_CITIZEN_CHAT_REPLY), language };
   const res = await fetch("/api/citizen-chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -338,6 +438,20 @@ export async function postCitizenReport(report: {
   lon?: number;
   reporter_contact?: string;
 }): Promise<{ incident_id: string }> {
+  if (MOCK_MODE) {
+    const incident_id = fx.INC_1;
+    mockStore.reports.push({
+      event_id: `evt-citizen-demo-${mockStore.reports.length + 1}`,
+      incident_id,
+      reporter_id: "anon-demo",
+      message: report.message,
+      claimed_severity: report.claimed_severity,
+      confidence: 0.5,
+      flagged_for_review: false,
+      timestamp: new Date().toISOString(),
+    });
+    return { incident_id };
+  }
   const res = await fetch("/api/citizen-report", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -351,6 +465,15 @@ export async function postCitizenReport(report: {
 // authenticated /ws/alerts socket. The demo sensor is proxied server-side,
 // operator+ only, and disabled unless DEMO_INGEST_ENABLED=true.
 export async function ingestWaterLevel(token: string | null, reading: number) {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "operator", "ingest");
+    const inc = mockStore.incidents.find((i) => i.incident_id === fx.INC_1);
+    if (inc) {
+      inc.count += 1;
+      inc.last_ts = Date.now() / 1000;
+    }
+    return { event_id: `evt-demo-wl-${reading}-${Date.now()}`, incident_id: fx.INC_1, status: "accepted" };
+  }
   const res = await fetch("/api/demo-ingest", {
     method: "POST",
     headers: {
@@ -370,6 +493,7 @@ export async function ingestWaterLevel(token: string | null, reading: number) {
 // ---------------------------------------------------------------------------
 
 async function postPublic(path: string, body: unknown): Promise<void> {
+  if (MOCK_MODE) return;
   const res = await fetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -388,6 +512,7 @@ export const postAccessRequest = (body: {
 export const postResetRequest = (email: string) => postPublic("/api/reset-request", { email });
 
 export async function changePassword(token: string | null, current: string, next: string): Promise<void> {
+  if (MOCK_MODE) return;
   const res = await authFetch(`${API_BASE}/api/v1/auth/change-password`, token, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -400,12 +525,20 @@ export async function changePassword(token: string | null, current: string, next
 }
 
 export async function fetchAccessRequests(token: string | null): Promise<AccessRequest[]> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "access requests fetch");
+    return clone(mockStore.access);
+  }
   const res = await authFetch(`${API_BASE}/api/v1/access/requests`, token);
   if (!res.ok) throw new Error(`access requests fetch failed: ${res.status}`);
   return res.json();
 }
 
 export async function fetchAgencies(token: string | null): Promise<AgencyOption[]> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "agencies fetch");
+    return clone(fx.MOCK_AGENCIES);
+  }
   const res = await authFetch(`${API_BASE}/api/v1/access/agencies`, token);
   if (!res.ok) throw new Error(`agencies fetch failed: ${res.status}`);
   return res.json();
@@ -416,6 +549,15 @@ export async function approveAccessRequest(
   id: string,
   opts: { agency_id?: string; role?: string }
 ): Promise<{ email: string; temporary_password: string }> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "approve");
+    const req = mockStore.access.find((r) => r.id === id && r.status === "PENDING");
+    if (!req) throw new Error("approve failed: 409");
+    req.status = "APPROVED";
+    req.decided_at = new Date().toISOString();
+    // Demo mode never issues a credential.
+    return { email: req.email, temporary_password: "(demo mode: no password issued)" };
+  }
   const res = await authFetch(`${API_BASE}/api/v1/access/requests/${id}/approve`, token, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -429,6 +571,14 @@ export async function approveAccessRequest(
 }
 
 export async function rejectAccessRequest(token: string | null, id: string): Promise<void> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "reject");
+    const req = mockStore.access.find((r) => r.id === id && r.status === "PENDING");
+    if (!req) throw new Error("reject failed: 409");
+    req.status = "REJECTED";
+    req.decided_at = new Date().toISOString();
+    return;
+  }
   const res = await authFetch(`${API_BASE}/api/v1/access/requests/${id}/reject`, token, { method: "POST" });
   if (!res.ok) throw new Error(`reject failed: ${res.status}`);
 }
@@ -477,6 +627,10 @@ async function pollRequest(url: string, token: string | null, opts: RequestInit 
 }
 
 export async function fetchPollStatus(token: string | null): Promise<PollStatusMap> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "poll request");
+    return clone(mockStore.poll);
+  }
   const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/status`, token);
   const body = (await res.json()) as PollStatusMap;
   for (const entry of Object.values(body)) {
@@ -486,6 +640,13 @@ export async function fetchPollStatus(token: string | null): Promise<PollStatusM
 }
 
 export async function triggerPoll(token: string | null, source: PollSource): Promise<PollResult> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "poll request");
+    // Re-polling a static demo feed only finds items already ingested.
+    const fetched = mockStore.poll[source]?.last_count ?? 0;
+    mockStore.poll[source] = { last_run: new Date().toISOString(), last_count: fetched, last_error: null };
+    return { fetched, ingested: 0, skipped_duplicate: fetched, error: null };
+  }
   const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/${source}`, token, { method: "POST" });
   return res.json();
 }
