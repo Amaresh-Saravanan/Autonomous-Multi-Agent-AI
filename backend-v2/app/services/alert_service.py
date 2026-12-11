@@ -6,14 +6,24 @@ with `status=SUPPRESSED` recording that a duplicate was intentionally not
 re-broadcast (never silently dropped with no trace)."""
 
 import json
+import logging
+import threading
 import uuid
+from datetime import datetime
 
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app import clock
+from app.config import get_settings
+from app.infrastructure.database import session_scope
 from app.infrastructure.redis import RedisLike, get_redis_client
+from app.models.audit import ActorTypeEnum
 from app.models.alert import Alert, AlertLevelEnum, AlertStatusEnum
 from app.models.security import RoleEnum, User
+from app.services.audit_service import record as audit_record
+
+logger = logging.getLogger("app.alerts")
 
 THRESHOLD = 0.5  # matches V1 / the frontend Alerts panel's severity cutoff
 
@@ -64,16 +74,98 @@ def publish_if_worthy(
     if already_published:
         return alert
 
-    client = redis_client or get_redis_client()
-    channel = "alerts:global" if is_global else f"alerts:{target_agency_id or 'unassigned'}"
-    client.publish(channel, json.dumps({
-        "alert_id": str(alert.id), "incident_id": str(incident_id), "level": alert.level.value, "message": alert.message,
-    }))
+    _broadcast(alert, redis_client)
     return alert
 
 
+def _broadcast(alert: Alert, redis_client: RedisLike | None = None) -> None:
+    client = redis_client or get_redis_client()
+    channel = "alerts:global" if alert.is_global else f"alerts:{alert.target_agency_id or 'unassigned'}"
+    client.publish(channel, json.dumps({
+        "alert_id": str(alert.id), "incident_id": str(alert.incident_id),
+        "level": alert.level.value, "message": alert.message,
+    }))
+
+
+def queue_for_approval(
+    db: Session,
+    *,
+    recommendation_id: uuid.UUID,
+    incident_id: uuid.UUID,
+    severity: float,
+    recipients: list[dict],
+    message: str,
+    deliver_after: datetime,
+) -> list[Alert]:
+    """One QUEUED alert per recipient of an approved recommendation. Each
+    recipient dict carries `agency_id` (None + `is_global` for "all agencies").
+    Nothing is published here: `deliver_due` sends them once the undo window
+    is over. The caller commits."""
+    alerts = []
+    for recipient in recipients:
+        alert = Alert(
+            incident_id=incident_id,
+            level=level_for_severity(severity),
+            message=f"{message} (to {recipient['name']})",
+            target_agency_id=recipient.get("agency_id"),
+            is_global=bool(recipient.get("is_global")),
+            dedup_key=f"approval:{recommendation_id}:{recipient['id']}:{deliver_after.isoformat()}",
+            status=AlertStatusEnum.QUEUED,
+            recommendation_id=recommendation_id,
+            deliver_after=deliver_after,
+        )
+        db.add(alert)
+        alerts.append(alert)
+    return alerts
+
+
+def cancel_queued(db: Session, recommendation_id: uuid.UUID) -> int:
+    """Cancel this recommendation's not-yet-delivered alerts. The caller commits."""
+    queued = db.scalars(
+        select(Alert).where(Alert.recommendation_id == recommendation_id, Alert.status == AlertStatusEnum.QUEUED)
+    ).all()
+    for alert in queued:
+        alert.status = AlertStatusEnum.CANCELLED
+    return len(queued)
+
+
+def deliver_due(db: Session, redis_client: RedisLike | None = None) -> int:
+    """Publish every QUEUED alert whose undo window has passed, and audit it."""
+    now = clock.now()
+    queued = db.scalars(select(Alert).where(Alert.status == AlertStatusEnum.QUEUED)).all()
+    due = [a for a in queued if a.deliver_after is not None and clock.aware(a.deliver_after) <= now]
+    for alert in due:
+        alert.status = AlertStatusEnum.PUBLISHED
+        db.commit()
+        _broadcast(alert, redis_client)
+        audit_record(
+            db, actor_type=ActorTypeEnum.SYSTEM, actor_id="alert_dispatcher", action="alert_sent",
+            agency_id=alert.target_agency_id, incident_id=alert.incident_id,
+            recommendation_id=alert.recommendation_id,
+            metadata={"alert_id": str(alert.id), "message": alert.message, "level": alert.level.value},
+        )
+    return len(due)
+
+
+def _dispatch_loop(stop_event: threading.Event, interval: float) -> None:
+    while not stop_event.wait(interval):
+        try:
+            with session_scope() as db:
+                deliver_due(db)
+        except Exception:  # noqa: BLE001 - keep the dispatcher alive
+            logger.exception("alert dispatch failed")
+
+
+def start_alert_dispatcher_thread() -> threading.Event:
+    stop_event = threading.Event()
+    interval = get_settings().alert_dispatch_interval_seconds
+    threading.Thread(target=_dispatch_loop, args=(stop_event, interval), daemon=True).start()
+    return stop_event
+
+
 def list_for_user(db: Session, user: User) -> list[Alert]:
-    stmt = select(Alert)
+    # Queued alerts are not delivered yet and cancelled ones never will be.
+    stmt = select(Alert).where(Alert.status.notin_([AlertStatusEnum.QUEUED, AlertStatusEnum.CANCELLED]))
     if user.role != RoleEnum.ADMIN:
         stmt = stmt.where(or_(Alert.target_agency_id == user.agency_id, Alert.is_global.is_(True)))
     return list(db.scalars(stmt.order_by(Alert.created_at.desc())))

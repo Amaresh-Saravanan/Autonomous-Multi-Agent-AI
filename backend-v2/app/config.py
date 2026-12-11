@@ -25,6 +25,12 @@ class Settings(BaseSettings):
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60
 
+    # Command page: an approve/reject can be undone by the same user for this
+    # long, and approval alerts are held (QUEUED) for the same window.
+    decision_undo_seconds: int = 30
+    # How often the dispatcher thread publishes QUEUED alerts that are due.
+    alert_dispatch_interval_seconds: float = 5.0
+
     llm_provider: str = "groq"
     llm_model: str = "llama-3.3-70b-versatile"
     groq_api_key: str | None = None

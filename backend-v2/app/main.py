@@ -25,6 +25,7 @@ from app.ingestion.pollers.runner import start_poller_thread
 from app.observability.logging import configure_logging
 from app.observability.metrics import API_REQUEST_LATENCY
 from app.orchestration.graph import start_worker_thread
+from app.services.alert_service import start_alert_dispatcher_thread
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -33,6 +34,7 @@ configure_logging(settings.log_level)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     stop_event = start_worker_thread()
+    dispatcher_stop_event = start_alert_dispatcher_thread()
     poller_stop_event = start_poller_thread()
     pubsub_stop = asyncio.Event()
     pubsub_task = asyncio.create_task(
@@ -40,6 +42,7 @@ async def lifespan(app: FastAPI):
     )
     yield
     stop_event.set()
+    dispatcher_stop_event.set()
     poller_stop_event.set()
     pubsub_stop.set()
     await pubsub_task
