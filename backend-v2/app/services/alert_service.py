@@ -5,7 +5,6 @@ Redis pub/sub broadcast only — the `Alert` row itself is always written,
 with `status=SUPPRESSED` recording that a duplicate was intentionally not
 re-broadcast (never silently dropped with no trace)."""
 
-import json
 import logging
 import threading
 import uuid
@@ -17,10 +16,11 @@ from sqlalchemy.orm import Session
 from app import clock
 from app.config import get_settings
 from app.infrastructure.database import session_scope
-from app.infrastructure.redis import RedisLike, get_redis_client
+from app.infrastructure.redis import RedisLike
 from app.models.audit import ActorTypeEnum
 from app.models.alert import Alert, AlertLevelEnum, AlertStatusEnum
 from app.models.security import RoleEnum, User
+from app.services import delivery_service
 from app.services.audit_service import record as audit_record
 
 logger = logging.getLogger("app.alerts")
@@ -69,22 +69,16 @@ def publish_if_worthy(
         status=AlertStatusEnum.SUPPRESSED if already_published else AlertStatusEnum.PUBLISHED,
     )
     db.add(alert)
+    db.flush()
+    if not already_published:
+        delivery_service.create_deliveries(db, alert)
     db.commit()
 
     if already_published:
         return alert
 
-    _broadcast(alert, redis_client)
+    delivery_service.broadcast(alert, "alert_created", redis_client=redis_client)
     return alert
-
-
-def _broadcast(alert: Alert, redis_client: RedisLike | None = None) -> None:
-    client = redis_client or get_redis_client()
-    channel = "alerts:global" if alert.is_global else f"alerts:{alert.target_agency_id or 'unassigned'}"
-    client.publish(channel, json.dumps({
-        "alert_id": str(alert.id), "incident_id": str(alert.incident_id),
-        "level": alert.level.value, "message": alert.message,
-    }))
 
 
 def queue_for_approval(
@@ -116,6 +110,9 @@ def queue_for_approval(
         )
         db.add(alert)
         alerts.append(alert)
+    db.flush()
+    for alert in alerts:
+        delivery_service.create_deliveries(db, alert)
     return alerts
 
 
@@ -126,6 +123,7 @@ def cancel_queued(db: Session, recommendation_id: uuid.UUID) -> int:
     ).all()
     for alert in queued:
         alert.status = AlertStatusEnum.CANCELLED
+        delivery_service.cancel_for_alert(db, alert)
     return len(queued)
 
 
@@ -136,8 +134,9 @@ def deliver_due(db: Session, redis_client: RedisLike | None = None) -> int:
     due = [a for a in queued if a.deliver_after is not None and clock.aware(a.deliver_after) <= now]
     for alert in due:
         alert.status = AlertStatusEnum.PUBLISHED
+        delivery_service.on_published(db, alert)
         db.commit()
-        _broadcast(alert, redis_client)
+        delivery_service.broadcast(alert, "alert_created", redis_client=redis_client)
         audit_record(
             db, actor_type=ActorTypeEnum.SYSTEM, actor_id="alert_dispatcher", action="alert_sent",
             agency_id=alert.target_agency_id, incident_id=alert.incident_id,
@@ -152,6 +151,7 @@ def _dispatch_loop(stop_event: threading.Event, interval: float) -> None:
         try:
             with session_scope() as db:
                 deliver_due(db)
+                delivery_service.process_due(db)
         except Exception:  # noqa: BLE001 - keep the dispatcher alive
             logger.exception("alert dispatch failed")
 

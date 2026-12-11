@@ -32,3 +32,27 @@ def db():
             session.execute(table.delete())
         session.commit()
         session.close()
+
+
+class _BroadcastRecorder:
+    """Stands in for Redis pub/sub in tests: records what would be broadcast."""
+
+    def __init__(self):
+        self.events = []
+
+    def publish(self, channel, message):
+        import json
+
+        self.events.append((channel, json.loads(message)))
+        return 0
+
+
+@pytest.fixture(autouse=True)
+def broadcasts(monkeypatch):
+    """Alert/delivery broadcasts never reach a real Redis from tests (the dev
+    .env may point at a hosted one); tests can inspect `broadcasts.events`."""
+    from app.services import delivery_service
+
+    recorder = _BroadcastRecorder()
+    monkeypatch.setattr(delivery_service, "get_redis_client", lambda: recorder)
+    return recorder
