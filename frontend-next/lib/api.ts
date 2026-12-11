@@ -318,6 +318,23 @@ export async function decideRecommendation(
   return toRecommendation(await res.json());
 }
 
+export type IncidentStatus = "DETECTED" | "ASSESSING" | "ACTIVE" | "CONTAINED" | "RESOLVED" | "CLOSED";
+
+// Operator+; the backend audits every change.
+export async function updateIncidentStatus(
+  token: string | null,
+  incidentId: string,
+  status: IncidentStatus
+): Promise<IncidentSummary> {
+  const res = await authFetch(`${API_BASE}/api/v1/incidents/${incidentId}/status`, token, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) throw new ApiError(`status change failed: ${res.status}`, res.status);
+  return toIncidentSummary(await res.json());
+}
+
 // ---------------------------------------------------------------------------
 // Same-origin server proxies (app/api/*). Device credentials for citizen
 // chat/reports and the demo sensor live in SERVER env only — they are never

@@ -6,6 +6,7 @@ import uuid
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -15,11 +16,13 @@ from app.incidents.forecast import METRIC, build_forecast
 from app.incidents.schemas import IncidentResponse
 from app.incidents.service import IncidentService
 from app.infrastructure.database import get_db
-from app.models.incident import Event
-from app.models.security import RoleEnum
+from app.models.audit import ActorTypeEnum
+from app.models.incident import Event, IncidentStatusEnum
+from app.models.security import RoleEnum, User
 from app.orchestration.state import BlackboardService, get_blackboard_service
 from app.recommendations.conflict import ConflictDetector
 from app.security.permissions import require_role
+from app.services.audit_service import record as audit_record
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
 
@@ -153,3 +156,40 @@ def get_incident_forecast(
         if p.get("metric") == METRIC and isinstance(p.get("reading"), (int, float))
     ]
     return build_forecast(readings)
+
+
+class IncidentStatusUpdate(BaseModel):
+    status: IncidentStatusEnum
+
+
+@router.patch("/{incident_id}/status", response_model=IncidentResponse)
+def update_incident_status(
+    incident_id: uuid.UUID,
+    body: IncidentStatusUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role(RoleEnum.OPERATOR)),
+) -> IncidentResponse:
+    """Move an incident to another status (the Incidents board's drag and
+    drop). Operator and up; every change is audited with the old and new
+    status. Moving to RESOLVED or CLOSED stamps closed_at; moving back to an
+    open status clears it."""
+    incident = IncidentService(db).get(incident_id)
+    before = incident.status
+    if before != body.status:
+        incident.status = body.status
+        closing = body.status in (IncidentStatusEnum.RESOLVED, IncidentStatusEnum.CLOSED)
+        incident.closed_at = (incident.closed_at or clock.now()) if closing else None
+        db.commit()
+        db.refresh(incident)
+        audit_record(
+            db,
+            actor_type=ActorTypeEnum.USER,
+            actor_id=user.email,
+            agency_id=user.agency_id,
+            action="incident_status_change",
+            incident_id=incident.id,
+            metadata={"from": before.value, "to": body.status.value},
+        )
+    item = IncidentResponse.model_validate(incident)
+    item.event_count = _event_counts(db).get(incident.id, 0)
+    return item

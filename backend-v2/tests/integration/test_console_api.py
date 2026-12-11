@@ -167,3 +167,25 @@ def test_timeline_returns_recent_events_with_weather_fields(db):
     assert weather["incident_id"] == str(inc.id)
     assert client.get("/api/v1/incidents/timeline?hours=0", headers=headers).status_code == 422
     assert client.get("/api/v1/incidents/timeline").status_code == 401
+
+
+def test_incident_status_change_is_operator_only_and_audited(db):
+    client = TestClient(app)
+    inc = _incident(db)
+    viewer, *_ = _login(client, db, role=RoleEnum.VIEWER, email="viewer@eoc.gov")
+    assert client.patch(f"/api/v1/incidents/{inc.id}/status", headers=viewer,
+                        json={"status": "RESOLVED"}).status_code == 403
+
+    operator, *_ = _login(client, db, role=RoleEnum.OPERATOR, email="op@eoc.gov")
+    resp = client.patch(f"/api/v1/incidents/{inc.id}/status", headers=operator, json={"status": "RESOLVED"})
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "RESOLVED" and resp.json()["closed_at"] is not None
+    log = db.query(AuditLog).filter(AuditLog.action == "incident_status_change").one()
+    assert log.actor_id == "op@eoc.gov" and log.metadata_json == {"from": "DETECTED", "to": "RESOLVED"}
+
+    reopened = client.patch(f"/api/v1/incidents/{inc.id}/status", headers=operator, json={"status": "ACTIVE"}).json()
+    assert reopened["status"] == "ACTIVE" and reopened["closed_at"] is None
+    assert client.patch(f"/api/v1/incidents/{inc.id}/status", headers=operator,
+                        json={"status": "NOT_A_STATUS"}).status_code == 422
+    assert client.patch(f"/api/v1/incidents/{uuid.uuid4()}/status", headers=operator,
+                        json={"status": "ACTIVE"}).status_code == 404
