@@ -13,6 +13,7 @@ from app.models.audit import ActorTypeEnum
 from app.models.incident import Incident
 from app.models.security import RoleEnum, User
 from app.recommendations import command_view, service
+from app.recommendations.trail import build_trail
 from app.recommendations.schemas import RecommendationDecision, RecommendationResponse
 from app.security.permissions import ROLE_RANK, require_role
 from app.services.audit_service import record as audit_record
@@ -37,6 +38,28 @@ def list_recommendations(
     recs = service.list_for_user(db, user, incident_id=incident_id)
     recs = command_view.filter_recs(recs, status=status or "all", severity=severity)
     return command_view.to_items(db, recs)
+
+
+@router.get("/counts")
+def recommendation_counts(
+    db: Session = Depends(get_db), user: User = Depends(require_role(RoleEnum.VIEWER))
+) -> dict:
+    recs = service.list_for_user(db, user)
+    counts = {"pending": 0, "approved": 0, "rejected": 0}
+    for rec in recs:
+        key = rec.status.value.lower()
+        if key in counts:
+            counts[key] += 1
+    return counts
+
+
+@router.get("/{recommendation_id}/trail")
+def recommendation_trail(
+    recommendation_id: uuid.UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role(RoleEnum.VIEWER)),
+) -> list[dict]:
+    return build_trail(db, service.get_visible(db, recommendation_id, user))
 
 
 class RejectBody(BaseModel):

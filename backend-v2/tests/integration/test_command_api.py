@@ -104,15 +104,15 @@ def test_command_view_is_readable(world):
     assert d["kind"] == "dispatch" and d["title"] == "Dispatch Water Rescue Team R-04"
     assert d["summary"] == "Two residential blocks are cut off by flood water."
     assert d["severity"] == "critical" and d["confidence"] == 0.88 and d["status"] == "pending"
-    assert d["evidence"] == [
-        {"id": str(world["evt"].id), "label": "Water-level sensor"},
-        {"id": "no-evidence", "label": "No direct evidence"},
+    assert [(e["id"], e["label"], e["source"]) for e in d["evidence"]] == [
+        (str(world["evt"].id), "Water-level sensor", "device"),
+        ("no-evidence", "No direct evidence", None),
     ]
-    assert d["recipients"] == [{"id": "t-4", "name": "Water Rescue Team R-04"}]
+    assert d["recipients"] == [{"id": "t-4", "name": "Water Rescue Team R-04", "channel": "console"}]
     assert d["decided_by"] is None and d["decided_at"] is None and d["reject_reason"] is None
     s = by_agent["AG-8"]
     assert s["title"] == "Situation summary" and s["severity"] == "medium"
-    assert s["recipients"] == [{"id": "all", "name": "All agencies"}]
+    assert s["recipients"] == [{"id": "all", "name": "All agencies", "channel": "console"}]
 
 
 def test_filters(world, now):
