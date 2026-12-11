@@ -231,6 +231,25 @@ export interface LoginResult {
   user: CurrentUser;
 }
 
+export type LoginErrorCode =
+  | "invalid_credentials"
+  | "locked"
+  | "rate_limited"
+  | "network_error"
+  | "unknown";
+
+export class LoginApiError extends Error {
+  constructor(
+    message: string,
+    public status: number,
+    public code: LoginErrorCode,
+    public attemptsLeft?: number,
+    public retryAfterSeconds?: number
+  ) {
+    super(message);
+  }
+}
+
 function jwtExp(token: string): number {
   try {
     const payload = JSON.parse(atob(token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
@@ -240,22 +259,120 @@ function jwtExp(token: string): number {
   }
 }
 
-export async function login(email: string, password: string): Promise<LoginResult> {
+function unwrapErrorPayload(raw: unknown): Record<string, unknown> {
+  if (!raw || typeof raw !== "object") return {};
+  const obj = raw as Record<string, unknown>;
+  if (obj.error && typeof obj.error === "object") return obj.error as Record<string, unknown>;
+  if (obj.detail && typeof obj.detail === "object") return obj.detail as Record<string, unknown>;
+  return obj;
+}
+
+function parseAgencyName(body: Record<string, unknown>): string {
+  const agency = body.agency;
+  if (typeof agency === "string" && agency.trim()) return agency;
+  if (agency && typeof agency === "object") {
+    const obj = agency as Record<string, unknown>;
+    if (typeof obj.name === "string" && obj.name.trim()) return obj.name;
+    if (typeof obj.id === "string" && obj.id.trim()) return obj.id;
+  }
+  if (typeof body.agency_name === "string" && body.agency_name.trim()) return body.agency_name;
+  if (body.agency_id != null) return String(body.agency_id);
+  return "Agency";
+}
+
+function normalizeRole(raw: unknown): CurrentUser["role"] {
+  const lower = String(raw ?? "").toLowerCase();
+  if (lower === "admin" || lower === "operator" || lower === "viewer") return lower;
+  return "viewer";
+}
+
+export async function login(
+  email: string,
+  password: string,
+  roleHint?: CurrentUser["role"]
+): Promise<LoginResult> {
   if (MOCK_MODE) throw new Error("demo mode: use a demo role to sign in");
-  const res = await fetch(`${API_BASE}/api/v1/auth/login`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  if (!res.ok) throw new Error("invalid credentials");
-  const body = await res.json();
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}/api/v1/auth/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        email,
+        password,
+        ...(roleHint ? { role_hint: roleHint.toUpperCase() } : {}),
+      }),
+    });
+  } catch {
+    throw new LoginApiError(
+      "Cannot reach the sign-in server. Check your connection and try again.",
+      0,
+      "network_error"
+    );
+  }
+
+  if (!res.ok) {
+    const raw = await res.json().catch(() => null);
+    const err = unwrapErrorPayload(raw);
+    const serverMsg = typeof err.message === "string" ? err.message : undefined;
+    if (res.status === 423 || err.code === "locked") {
+      const retryAfter =
+        typeof err.retry_after_seconds === "number"
+          ? err.retry_after_seconds
+          : Number(res.headers.get("Retry-After") ?? 900);
+      throw new LoginApiError(
+        serverMsg ?? "Too many failed attempts. Your account is temporarily locked.",
+        res.status,
+        "locked",
+        undefined,
+        Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter : 900
+      );
+    }
+    if (res.status === 401 || err.code === "invalid_credentials") {
+      const attemptsLeft =
+        typeof err.attempts_left === "number" ? err.attempts_left : undefined;
+      throw new LoginApiError(
+        serverMsg ?? "Invalid credentials. Check your email and password and try again.",
+        res.status,
+        "invalid_credentials",
+        attemptsLeft
+      );
+    }
+    if (res.status === 429) {
+      throw new LoginApiError(
+        serverMsg ?? "Too many sign-in requests. Please wait a moment and try again.",
+        429,
+        "rate_limited"
+      );
+    }
+    throw new LoginApiError(
+      serverMsg ?? `Sign-in failed (${res.status}). Please try again.`,
+      res.status,
+      "unknown"
+    );
+  }
+
+  const body = (await res.json()) as Record<string, unknown>;
+  const userObj =
+    body.user && typeof body.user === "object"
+      ? (body.user as Record<string, unknown>)
+      : undefined;
+  const accessToken = String(body.access_token ?? "");
+  const exp = jwtExp(accessToken) || Math.floor(Date.now() / 1000) + 8 * 3600;
+
   return {
-    accessToken: body.access_token as string,
+    accessToken,
     user: {
-      username: (body.email as string | undefined) ?? email,
-      role: String(body.role).toLowerCase() as CurrentUser["role"],
-      agency: (body.agency_name as string | undefined) ?? String(body.agency_id),
-      exp: jwtExp(body.access_token),
+      username:
+        (typeof userObj?.email === "string" ? userObj.email : undefined) ??
+        (typeof body.email === "string" ? body.email : undefined) ??
+        email,
+      name:
+        (typeof userObj?.name === "string" ? userObj.name : undefined) ??
+        (typeof body.name === "string" ? body.name : undefined),
+      role: normalizeRole(body.role),
+      agency: parseAgencyName(body),
+      exp,
       mustChangePassword: Boolean(body.must_change_password),
     },
   };
@@ -511,17 +628,46 @@ export const postAccessRequest = (body: {
 
 export const postResetRequest = (email: string) => postPublic("/api/reset-request", { email });
 
-export async function changePassword(token: string | null, current: string, next: string): Promise<void> {
-  if (MOCK_MODE) return;
-  const res = await authFetch(`${API_BASE}/api/v1/auth/change-password`, token, {
+export async function changePassword(
+  token: string | null,
+  current: string,
+  next: string
+): Promise<{ accessToken?: string }> {
+  if (MOCK_MODE) return {};
+  const res = await fetch(`${API_BASE}/api/v1/auth/change-password`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
     body: JSON.stringify({ current_password: current, new_password: next }),
   });
-  if (res.status === 204) return;
-  if (res.status === 422) throw new Error("New password must be at least 10 characters and different from the current one.");
-  if (res.status === 401) throw new Error("Current password is incorrect.");
-  throw new Error("Could not change password.");
+  if (res.status === 204) return {};
+  if (res.ok) {
+    const body = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+    const accessToken =
+      typeof body?.access_token === "string"
+        ? body.access_token
+        : typeof body?.token === "string"
+          ? body.token
+          : undefined;
+    return { accessToken };
+  }
+  const errRaw = await res.json().catch(() => null);
+  const err = unwrapErrorPayload(errRaw);
+  const serverMsg = typeof err.message === "string" ? err.message : undefined;
+  if (res.status === 422) {
+    throw new Error(
+      serverMsg ?? "New password must be at least 10 characters and different from the current one."
+    );
+  }
+  if (res.status === 401) {
+    if (err.code === "token_expired" || err.code === "invalid_token") {
+      if (typeof window !== "undefined") window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+    }
+    throw new Error(serverMsg ?? "Current password is incorrect.");
+  }
+  throw new Error(serverMsg ?? "Could not change password.");
 }
 
 export async function fetchAccessRequests(token: string | null): Promise<AccessRequest[]> {

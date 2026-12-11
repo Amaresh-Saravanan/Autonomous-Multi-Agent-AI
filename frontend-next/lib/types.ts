@@ -33,6 +33,7 @@ export interface WsAlertsMessage {
 // carries sub/role/agency_id/exp). `role` is lower-cased for the UI's rank map.
 export interface CurrentUser {
   username: string; // login email
+  name?: string; // display name when supplied by login response
   role: "admin" | "operator" | "viewer";
   agency: string; // agency display name (falls back to id)
   exp: number; // epoch seconds, from the JWT
