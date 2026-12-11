@@ -538,3 +538,30 @@ export async function triggerPoll(token: string | null, source: PollSource): Pro
   const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/${source}`, token, { method: "POST" });
   return res.json();
 }
+
+export interface PollRun extends PollResult {
+  source: PollSource;
+  run_at: string;
+}
+
+// GET /api/v1/ingestion/poll/history (admin): recent runs, newest first. In
+// backend memory like /poll/status, so it starts empty after a restart.
+export async function fetchPollHistory(token: string | null, limit = 100): Promise<PollRun[]> {
+  const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/history?limit=${limit}`, token);
+  const body = (await res.json()) as { runs: PollRun[] };
+  return body.runs.map((r) => ({ ...r, run_at: utc(r.run_at) }));
+}
+
+export interface PollConfig {
+  enabled: boolean;
+  interval_seconds: number;
+  min_magnitude: number;
+  points: { name: string; lat: number; lon: number }[];
+  bbox: { min_lon: number; min_lat: number; max_lon: number; max_lat: number };
+}
+
+// GET /api/v1/ingestion/poll/config (admin): what the pollers cover.
+export async function fetchPollConfig(token: string | null): Promise<PollConfig> {
+  const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/config`, token);
+  return res.json();
+}

@@ -83,14 +83,27 @@ class PollerRunner:
         except Exception as exc:  # noqa: BLE001 - this boundary is intentional
             logger.exception("poller %s failed", source)
             self.status.record_failure(source, error=str(exc), run_at=run_at)
-            return PollResult(fetched=0, ingested=0, skipped_duplicate=0, error=str(exc))
+            failed = PollResult(fetched=0, ingested=0, skipped_duplicate=0, error=str(exc))
+            self._record_run(source, run_at, failed)
+            return failed
 
         if result.error:
             self.status.record_failure(source, error=result.error, run_at=run_at)
         else:
             self.status.record_success(source, count=result.ingested, run_at=run_at)
+        self._record_run(source, run_at, result)
         self._audit(source, result)
         return result
+
+    def _record_run(self, source: str, run_at: datetime, result: PollResult) -> None:
+        self.status.record_run(
+            source,
+            run_at=run_at,
+            fetched=result.fetched,
+            ingested=result.ingested,
+            skipped_duplicate=result.skipped_duplicate,
+            error=result.error,
+        )
 
     def _audit(self, source: str, result: PollResult) -> None:
         """Audit runs that changed something or failed (feeds the activity
