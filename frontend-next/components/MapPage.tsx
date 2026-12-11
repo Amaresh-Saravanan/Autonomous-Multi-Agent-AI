@@ -287,7 +287,9 @@ export default function MapPage() {
   // Replay: events up to the slider's moment within the last 6 hours.
   const windowMs = REPLAY_HOURS * 3600 * 1000;
   const replayCutoff = now - windowMs + (replayAt / 100) * windowMs;
-  const replaying = replayAt < 100 || playing;
+  // Replay stops by itself at "now": `running` is false once it gets there.
+  const running = playing && replayAt < 100;
+  const replaying = replayAt < 100 || running;
   const eventsSoFar = timeline.filter((e) => Date.parse(e.received_at) <= replayCutoff);
 
   useEffect(() => {
@@ -305,19 +307,15 @@ export default function MapPage() {
   }, [eventsSoFar, replaying, mapReady]);
 
   useEffect(() => {
-    if (!playing) return;
+    if (!running) return;
     const id = setInterval(() => {
       setReplayAt((v) => Math.min(100, v + 2));
     }, 250);
     return () => clearInterval(id);
-  }, [playing]);
-
-  useEffect(() => {
-    if (playing && replayAt >= 100) setPlaying(false);
-  }, [playing, replayAt]);
+  }, [running]);
 
   const play = () => {
-    if (playing) {
+    if (running) {
       setPlaying(false);
       return;
     }
@@ -640,10 +638,10 @@ export default function MapPage() {
         <div className="mx-1 h-6 w-px bg-white/10" />
         <button
           onClick={play}
-          aria-label={playing ? "Pause replay" : "Replay the last 6 hours"}
+          aria-label={running ? "Pause replay" : "Replay the last 6 hours"}
           className="flex h-9 w-9 flex-none items-center justify-center rounded-full bg-[#8ea8ff] text-[#0b1640]"
         >
-          {playing ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+          {running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
         </button>
         <div className="flex min-w-0 flex-1 flex-col">
           <input
