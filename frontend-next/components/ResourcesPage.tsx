@@ -147,14 +147,16 @@ export default function ResourcesPage() {
     );
   }, [merged]);
 
-  const selected: Entry | undefined = useMemo(() => {
-    if (!merged || !selectedId) return undefined;
+  let selected: Entry | undefined;
+  if (merged && selectedId) {
     for (const cat of CATEGORIES) {
       const item = merged[cat].find((it) => it.id === selectedId);
-      if (item) return { category: cat, item };
+      if (item) {
+        selected = { category: cat, item };
+        break;
+      }
     }
-    return undefined;
-  }, [merged, selectedId]);
+  }
 
   const select = (entry: Entry) => {
     setSelectedId(entry.item.id);
