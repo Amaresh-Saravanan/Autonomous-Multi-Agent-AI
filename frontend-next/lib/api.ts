@@ -14,6 +14,7 @@ import type {
   Recommendation,
   RecommendationStatus,
   ResourcesResponse,
+  TimelineEvent,
 } from "./types";
 
 // Backend V2 base URL. NEXT_PUBLIC_* is inlined at BUILD time, so production
@@ -117,6 +118,8 @@ export function toIncidentSummary(w: WireIncident): IncidentSummary {
     count: w.event_count ?? 0,
     state: w.state_region,
     district: w.district,
+    severity: w.severity,
+    status: w.status,
   };
 }
 
@@ -250,6 +253,13 @@ export async function fetchForecast(token: string | null, incidentId: string): P
   const res = await authFetch(`${API_BASE}/api/v1/incidents/${incidentId}/forecast`, token);
   if (!res.ok) throw new Error(`forecast fetch failed: ${res.status}`);
   return res.json();
+}
+
+export async function fetchTimeline(token: string | null, hours = 6): Promise<TimelineEvent[]> {
+  const res = await authFetch(`${API_BASE}/api/v1/incidents/timeline?hours=${hours}`, token);
+  if (!res.ok) throw new Error(`timeline fetch failed: ${res.status}`);
+  const body = (await res.json()) as { events: TimelineEvent[] };
+  return body.events.map((e) => ({ ...e, received_at: utc(e.received_at) }));
 }
 
 export async function fetchAudit(token: string | null): Promise<AuditEntry[]> {

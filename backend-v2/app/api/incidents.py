@@ -3,11 +3,13 @@ need: per-agent blackboard state (with surfaced conflicts, PRD AC-4) and the
 severity grid (PRD DS-1)."""
 
 import uuid
+from datetime import timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.geo import cell_id, cell_polygon
 from app.incidents.forecast import METRIC, build_forecast
 from app.incidents.schemas import IncidentResponse
@@ -36,6 +38,41 @@ def list_incidents(db: Session = Depends(get_db), user=Depends(require_role(Role
         item.event_count = counts.get(incident.id, 0)
         out.append(item)
     return out
+
+
+# Weather payload fields the map's weather card shows. Anything else in a
+# payload stays server-side.
+_WEATHER_FIELDS = ("location", "temp_c", "humidity_pct", "wind_speed_kmh", "alert")
+
+
+@router.get("/timeline")
+def incident_timeline(
+    hours: int = Query(6, ge=1, le=48),
+    db: Session = Depends(get_db),
+    user=Depends(require_role(RoleEnum.VIEWER)),
+) -> dict:
+    """Events from the last `hours`, oldest first, for the map's replay bar
+    and its weather card. Defined before /{incident_id} so "timeline" is not
+    parsed as an incident id."""
+    since = clock.now() - timedelta(hours=hours)
+    # Newest 2000, then flipped, so a busy window keeps its latest events.
+    rows = list(reversed(db.scalars(
+        select(Event).where(Event.received_at >= since).order_by(Event.received_at.desc()).limit(2000)
+    ).all()))
+    events = []
+    for e in rows:
+        item = {
+            "id": str(e.id),
+            "incident_id": str(e.incident_id) if e.incident_id else None,
+            "source_type": e.source_type,
+            "received_at": clock.aware(e.received_at).isoformat(),
+            "latitude": e.latitude,
+            "longitude": e.longitude,
+        }
+        if e.source_type == "weather" and isinstance(e.payload, dict):
+            item["weather"] = {k: e.payload.get(k) for k in _WEATHER_FIELDS if k in e.payload}
+        events.append(item)
+    return {"since": since.isoformat(), "hours": hours, "events": events}
 
 
 @router.get("/{incident_id}", response_model=IncidentResponse)

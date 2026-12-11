@@ -1,7 +1,7 @@
 """Endpoints the operations console depends on (PRD UI-1..UI-12)."""
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import fakeredis
 import pytest
@@ -146,3 +146,24 @@ def test_forecast_projects_rising_water_and_refuses_thin_data(db):
     assert f["horizons"][0]["predicted_value"] == 5.0 and f["horizons"][0]["predicted_severity"] == 1.0
     assert "heuristic" in f["method"] and f["disclaimer"]
     assert client.get(f"/api/v1/incidents/{inc.id}/forecast").status_code == 401
+
+
+def test_timeline_returns_recent_events_with_weather_fields(db):
+    client = TestClient(app)
+    headers, *_ = _login(client, db, role=RoleEnum.VIEWER, email="viewer@eoc.gov")
+    inc = _incident(db)
+    now = datetime.now(timezone.utc)
+    db.add(Event(incident_id=inc.id, source_type="weather",
+                 payload={"location": "Adyar", "wind_speed_kmh": 42, "alert": "heavy rain", "station_key": "x"},
+                 location_state=LocationStateEnum.EXACT, latitude=13.0, longitude=80.25, received_at=now))
+    db.add(Event(incident_id=inc.id, source_type="iot", payload={}, location_state=LocationStateEnum.EXACT,
+                 latitude=13.08, longitude=80.27, received_at=now - timedelta(hours=10)))
+    db.commit()
+
+    body = client.get("/api/v1/incidents/timeline?hours=6", headers=headers).json()
+    assert body["hours"] == 6 and len(body["events"]) == 2
+    weather = [e for e in body["events"] if e["source_type"] == "weather"][0]
+    assert weather["weather"] == {"location": "Adyar", "wind_speed_kmh": 42, "alert": "heavy rain"}
+    assert weather["incident_id"] == str(inc.id)
+    assert client.get("/api/v1/incidents/timeline?hours=0", headers=headers).status_code == 422
+    assert client.get("/api/v1/incidents/timeline").status_code == 401
