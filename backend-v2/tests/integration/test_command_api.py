@@ -22,6 +22,12 @@ from app.services.alert_service import deliver_due
 RECS = "/api/v1/recommendations"
 
 
+def _window() -> timedelta:
+    from app.config import get_settings
+
+    return timedelta(seconds=get_settings().decision_undo_seconds)
+
+
 @pytest.fixture
 def now(monkeypatch):
     current = {"t": datetime(2026, 12, 11, 9, 0, 0, tzinfo=timezone.utc)}
@@ -138,7 +144,7 @@ def test_approve_queues_one_alert_per_recipient_then_delivers(world, now):
 
     fake = fakeredis.FakeStrictRedis(decode_responses=True)
     assert deliver_due(db, fake) == 0  # still inside the undo window
-    now["t"] += timedelta(seconds=30)
+    now["t"] += _window()
     assert deliver_due(db, fake) == 1
     db.refresh(alert)
     assert alert.status == AlertStatusEnum.PUBLISHED
@@ -166,7 +172,7 @@ def test_reject_needs_a_reason(world, now):
 def test_undo_within_window_cancels_queued_alerts(world, now):
     c, db, rid = world["client"], world["db"], world["dispatch"].id
     c.post(f"{RECS}/{rid}/approve", headers=world["op"])
-    now["t"] += timedelta(seconds=29)
+    now["t"] += _window() - timedelta(seconds=1)
     resp = c.post(f"{RECS}/{rid}/undo", headers=world["op"])
     assert resp.status_code == 200
     assert resp.json()["alerts_cancelled"] == 1
@@ -182,7 +188,7 @@ def test_undo_fails_after_window_or_for_another_user(world, now):
     c, rid = world["client"], world["dispatch"].id
     c.post(f"{RECS}/{rid}/approve", headers=world["op"])
     assert c.post(f"{RECS}/{rid}/undo", headers=world["op2"]).status_code == 403
-    now["t"] += timedelta(seconds=30)
+    now["t"] += _window()
     resp = c.post(f"{RECS}/{rid}/undo", headers=world["op"])
     assert resp.status_code == 409 and resp.json()["error"] == "conflict"
     world["db"].expire_all()  # the app wrote through its own session
@@ -251,7 +257,7 @@ def test_activity_includes_alerts_pollers_and_fallbacks(world, now):
     runner._audit("gdacs", PollResult(fetched=0, ingested=0, skipped_duplicate=0, error=None))  # quiet: skipped
 
     c.post(f"{RECS}/{world['dispatch'].id}/approve", headers=world["op"])
-    now["t"] += timedelta(seconds=31)
+    now["t"] += _window() + timedelta(seconds=1)
     deliver_due(db, fakeredis.FakeStrictRedis())
 
     texts = [f["text"] for f in c.get("/api/v1/activity", headers=world["op"]).json()]
@@ -275,7 +281,7 @@ def test_command_summary(world, now):
     ])
     db.commit()
     c.post(f"{RECS}/{world['dispatch'].id}/approve", headers=world["op"])
-    now["t"] += timedelta(seconds=30)
+    now["t"] += _window()
     deliver_due(db, fakeredis.FakeStrictRedis())
 
     s = c.get("/api/v1/command/summary", headers=world["op"]).json()

@@ -27,9 +27,17 @@ class Settings(BaseSettings):
 
     # Command page: an approve/reject can be undone by the same user for this
     # long, and approval alerts are held (QUEUED) for the same window.
-    decision_undo_seconds: int = 30
-    # How often the dispatcher thread publishes QUEUED alerts that are due.
+    decision_undo_seconds: int = 60
+    # How often the dispatcher thread publishes due alerts and runs due
+    # email/webhook deliveries.
     alert_dispatch_interval_seconds: float = 5.0
+    # Email/webhook delivery: attempts before a delivery is marked failed, and
+    # the first retry delay (doubles per attempt).
+    delivery_max_attempts: int = 3
+    delivery_backoff_seconds: int = 30
+    webhook_timeout_seconds: float = 5.0
+    # Alerts page context line: resources within this radius count as "in range".
+    resources_in_range_km: float = 50.0
 
     llm_provider: str = "groq"
     llm_model: str = "llama-3.3-70b-versatile"

@@ -49,3 +49,7 @@ class Alert(Base, UUIDPkMixin, TimestampMixin):
         Uuid(as_uuid=True), ForeignKey("recommendations.id"), nullable=True, index=True
     )
     deliver_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    acknowledged_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    acknowledged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

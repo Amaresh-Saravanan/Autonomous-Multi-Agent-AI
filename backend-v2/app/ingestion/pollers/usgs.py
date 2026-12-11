@@ -42,6 +42,7 @@ def build_event(feature: dict) -> tuple[IoTEvent, str] | None:
         metric="magnitude",
         reading=mag,
         unit=props.get("magType") or "mag",
+        place=(props.get("place") or None),
         lat=lat,
         lon=lon,
     )

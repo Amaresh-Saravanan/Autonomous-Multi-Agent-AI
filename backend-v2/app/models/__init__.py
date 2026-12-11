@@ -9,6 +9,7 @@ from app.models import (  # noqa: F401
     audit,
     citizen,
     incident,
+    notification,
     recommendation,
     resource,
     route,

@@ -64,7 +64,7 @@ class PollerRunner:
         try:
             with self.session_factory() as db:
                 def ingest(source_type: str, schema_obj):
-                    return IngestionService(db, self.queue, self.blackboard).ingest(source_type, schema_obj)
+                    return IngestionService(db, self.queue, self.blackboard).ingest(source_type, schema_obj, origin=source)
 
                 if source == "open_meteo":
                     result = open_meteo.poll(points=self.points, client=self.http_client, ingest=ingest, dedup=self.dedup)
