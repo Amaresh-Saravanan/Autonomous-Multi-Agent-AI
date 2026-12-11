@@ -13,6 +13,8 @@ import type {
   MetricsSummary,
   Recommendation,
   RecommendationStatus,
+  ResourceCategory,
+  ResourceItem,
   ResourcesResponse,
   TimelineEvent,
 } from "./types";
@@ -333,6 +335,26 @@ export async function updateIncidentStatus(
   });
   if (!res.ok) throw new ApiError(`status change failed: ${res.status}`, res.status);
   return toIncidentSummary(await res.json());
+}
+
+export type ResourceUpdate = { status: string } | { free_beds: number } | { occupied: number };
+
+// Operator+, own agency only (admins: any); the backend audits every change
+// and answers with the item in GET /resources' shape.
+export async function updateResource(
+  token: string | null,
+  category: ResourceCategory,
+  id: string,
+  change: ResourceUpdate
+): Promise<ResourceItem> {
+  const res = await authFetch(`${API_BASE}/api/v1/resources/${category}/${id}`, token, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(change),
+  });
+  if (!res.ok) throw new ApiError(`resource update failed: ${res.status}`, res.status);
+  const item = (await res.json()) as ResourceItem;
+  return category === "hospitals" ? { ...item, capacity: item.capacity ?? item.beds_total } : item;
 }
 
 // ---------------------------------------------------------------------------

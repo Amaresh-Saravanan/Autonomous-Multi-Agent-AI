@@ -189,3 +189,39 @@ def test_incident_status_change_is_operator_only_and_audited(db):
                         json={"status": "NOT_A_STATUS"}).status_code == 422
     assert client.patch(f"/api/v1/incidents/{uuid.uuid4()}/status", headers=operator,
                         json={"status": "ACTIVE"}).status_code == 404
+
+
+def test_resource_update_is_operator_only_agency_scoped_and_audited(db):
+    from app.models.resource import Ambulance, Hospital, Shelter
+
+    client = TestClient(app)
+    viewer, agency, _ = _login(client, db, role=RoleEnum.VIEWER, email="viewer@eoc.gov")
+    operator, *_ = _login(client, db, role=RoleEnum.OPERATOR, email="op@eoc.gov")
+    hosp = Hospital(name="City General", agency_id=agency.id, latitude=13.09, longitude=80.25, beds_total=40, beds_free=12)
+    amb = Ambulance(name="AMB-1", agency_id=agency.id, latitude=13.09, longitude=80.25)
+    other = Agency(name="Other", code="OTH")
+    db.add_all([hosp, amb, other])
+    db.commit()
+    foreign = Shelter(name="Far Hall", agency_id=other.id, latitude=13.0, longitude=80.2, capacity=100, occupied=10)
+    db.add(foreign)
+    db.commit()
+
+    assert client.patch(f"/api/v1/resources/ambulances/{amb.id}", headers=viewer,
+                        json={"status": "dispatched"}).status_code == 403
+
+    resp = client.patch(f"/api/v1/resources/ambulances/{amb.id}", headers=operator, json={"status": "dispatched"})
+    assert resp.status_code == 200 and resp.json()["status"] == "dispatched"
+    log = db.query(AuditLog).filter(AuditLog.action == "resource_update").one()
+    assert log.actor_id == "op@eoc.gov"
+    assert log.metadata_json["from"] == "available" and log.metadata_json["to"] == "dispatched"
+
+    beds = client.patch(f"/api/v1/resources/hospitals/{hosp.id}", headers=operator, json={"free_beds": 3})
+    assert beds.status_code == 200 and beds.json()["free_beds"] == 3
+    assert client.patch(f"/api/v1/resources/hospitals/{hosp.id}", headers=operator,
+                        json={"free_beds": 41}).status_code == 422
+    assert client.patch(f"/api/v1/resources/ambulances/{amb.id}", headers=operator,
+                        json={"status": "flying"}).status_code == 422
+    assert client.patch(f"/api/v1/resources/shelters/{foreign.id}", headers=operator,
+                        json={"occupied": 20}).status_code == 403
+    assert client.patch(f"/api/v1/resources/ambulances/{uuid.uuid4()}", headers=operator,
+                        json={"status": "available"}).status_code == 404
