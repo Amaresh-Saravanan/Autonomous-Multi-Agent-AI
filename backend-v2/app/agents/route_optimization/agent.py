@@ -2,6 +2,7 @@
 calculation to `RoutingService` (`StraightLineFallback` today) — this
 agent is just the nearest-shelter pick + evidence/rationale wrapper."""
 
+from app.agents.alternatives import nearest_alternatives
 from app.agents.base import AgentContext, AgentResult, BaseAgent
 from app.geo import distance_km
 from app.models.agent import AgentStatusEnum
@@ -59,6 +60,11 @@ class RouteOptimizationAgent(BaseAgent):
             confidence=confidence,
             reasoning=reasoning,
             evidence=evidence,
-            recommendations=[{"action": action, "details": {"destination": nearest, **route.model_dump()}}],
+            recommendations=[{"action": action, "details": {
+                "destination": nearest, **route.model_dump(),
+                "alternatives": nearest_alternatives(
+                    nearest, shelters, lat=lat, lon=lon, text=lambda s: f"Route responders to {s['name']}"
+                ),
+            }}],
             metadata={"provider": route.provider},
         )

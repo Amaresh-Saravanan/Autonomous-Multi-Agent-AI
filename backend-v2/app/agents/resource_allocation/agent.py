@@ -4,6 +4,7 @@ from V1) is the only strategy actually implemented. An OR-Tools VRP
 optimizer is DEFERRED — `ortools` is not an installed/required dependency
 here; the strategy slot exists so adding it later doesn't change callers."""
 
+from app.agents.alternatives import nearest_alternatives
 from app.agents.base import AgentContext, AgentResult, BaseAgent
 from app.agents.resource_allocation.schemas import AllocationPlan
 from app.geo import distance_km
@@ -26,7 +27,10 @@ class GreedyFallback:
             return AllocationPlan(shelter=None, needed=needed, shortfalls=shortfalls)
 
         best = min(open_shelters, key=lambda s: distance_km(lon, lat, s["lon"], s["lat"]))
-        return AllocationPlan(shelter=best, needed=needed, shortfalls=shortfalls)
+        alternatives = nearest_alternatives(
+            best, open_shelters, lat=lat, lon=lon, text=lambda s: f"Open {s['name']} for evacuees"
+        )
+        return AllocationPlan(shelter=best, needed=needed, shortfalls=shortfalls, alternatives=alternatives)
 
 
 class ResourceAllocationAgent(BaseAgent):
