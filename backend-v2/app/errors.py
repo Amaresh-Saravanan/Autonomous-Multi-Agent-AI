@@ -44,6 +44,11 @@ class NotFoundError(AppError):
     error_code = "not_found"
 
 
+class RateLimitError(AppError):
+    status_code = 429
+    error_code = "rate_limited"
+
+
 class DatabaseError(AppError):
     status_code = 500
     error_code = "database_error"
@@ -94,7 +99,8 @@ def register_exception_handlers(app: FastAPI) -> None:
     async def _handle_app_error(request: Request, exc: AppError) -> JSONResponse:
         if exc.status_code >= 500:
             logger.error("%s on %s: %s", exc.error_code, request.url.path, exc.message)
-        return JSONResponse(status_code=exc.status_code, content=_body(exc))
+        headers = {"Retry-After": str(exc.details["retry_after_seconds"])} if isinstance(exc, RateLimitError) else None
+        return JSONResponse(status_code=exc.status_code, content=_body(exc), headers=headers)
 
     @app.exception_handler(Exception)
     async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:

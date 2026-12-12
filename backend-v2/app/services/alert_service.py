@@ -7,10 +7,11 @@ re-broadcast (never silently dropped with no trace)."""
 
 import logging
 import threading
+import time
 import uuid
 from datetime import datetime
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app import clock
@@ -21,6 +22,7 @@ from app.models.audit import ActorTypeEnum
 from app.models.alert import Alert, AlertLevelEnum, AlertStatusEnum
 from app.models.security import RoleEnum, User
 from app.services import delivery_service
+from app.services.dispatch_schedule import DispatchSchedule, get_dispatch_schedule
 from app.services.audit_service import record as audit_record
 
 logger = logging.getLogger("app.alerts")
@@ -113,6 +115,7 @@ def queue_for_approval(
     db.flush()
     for alert in alerts:
         delivery_service.create_deliveries(db, alert)
+    get_dispatch_schedule().request(deliver_after)
     return alerts
 
 
@@ -146,12 +149,47 @@ def deliver_due(db: Session, redis_client: RedisLike | None = None) -> int:
     return len(due)
 
 
-def _dispatch_loop(stop_event: threading.Event, interval: float) -> None:
+def next_due_at(db: Session) -> datetime | None:
+    """Earliest time the dispatcher has work: a held alert's undo window
+    ending, or an email/webhook delivery's next attempt."""
+    alert_due = db.scalar(select(func.min(Alert.deliver_after)).where(Alert.status == AlertStatusEnum.QUEUED))
+    delivery_due = delivery_service.next_attempt_at(db)
+    candidates = [clock.aware(t) for t in (alert_due, delivery_due) if t is not None]
+    return min(candidates) if candidates else None
+
+
+class AlertDispatcher:
+    """Runs `deliver_due` + `process_due`, but only touches the database when
+    the schedule says something is due, on the first tick after start-up, or
+    once per `sweep_seconds` as a safety net. Everything else is an in-memory
+    check, so an idle platform lets a scale-to-zero database suspend."""
+
+    def __init__(self, *, session_factory=session_scope, schedule: DispatchSchedule | None = None,
+                 sweep_seconds: float | None = None, monotonic=time.monotonic):
+        self.session_factory = session_factory
+        self.schedule = schedule or get_dispatch_schedule()
+        self.sweep_seconds = get_settings().alert_sweep_interval_seconds if sweep_seconds is None else sweep_seconds
+        self._monotonic = monotonic
+        self._last_pass: float | None = None
+
+    def tick(self) -> bool:
+        """One loop iteration. Returns True if it queried the database."""
+        due = self.schedule.take_if_due(clock.now())
+        sweep = self._last_pass is None or self._monotonic() - self._last_pass >= self.sweep_seconds
+        if not (due or sweep):
+            return False
+        self._last_pass = self._monotonic()
+        with self.session_factory() as db:
+            deliver_due(db)
+            delivery_service.process_due(db)
+            self.schedule.request(next_due_at(db))
+        return True
+
+
+def _dispatch_loop(stop_event: threading.Event, interval: float, dispatcher: AlertDispatcher) -> None:
     while not stop_event.wait(interval):
         try:
-            with session_scope() as db:
-                deliver_due(db)
-                delivery_service.process_due(db)
+            dispatcher.tick()
         except Exception:  # noqa: BLE001 - keep the dispatcher alive
             logger.exception("alert dispatch failed")
 
@@ -159,7 +197,7 @@ def _dispatch_loop(stop_event: threading.Event, interval: float) -> None:
 def start_alert_dispatcher_thread() -> threading.Event:
     stop_event = threading.Event()
     interval = get_settings().alert_dispatch_interval_seconds
-    threading.Thread(target=_dispatch_loop, args=(stop_event, interval), daemon=True).start()
+    threading.Thread(target=_dispatch_loop, args=(stop_event, interval, AlertDispatcher()), daemon=True).start()
     return stop_event
 
 

@@ -17,6 +17,7 @@ from app.api.ingestion import router as ingestion_router
 from app.api.metrics import router as metrics_router
 from app.api.recommendations import router as recommendations_router
 from app.api.resources import router as resources_router
+from app.api.users import router as users_router
 from app.api.websocket import router as websocket_router
 from app.config import get_settings
 from app.errors import register_exception_handlers
@@ -73,6 +74,7 @@ app.include_router(resources_router)
 app.include_router(audit_router)
 app.include_router(metrics_router)
 app.include_router(command_router)
+app.include_router(users_router)
 
 
 @app.middleware("http")
