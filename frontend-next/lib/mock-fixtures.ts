@@ -24,6 +24,7 @@ import type {
   Recommendation,
   ResourcesResponse,
   SentAlert,
+  TimelineEvent,
   TrailEntry,
 } from "./types";
 
@@ -670,7 +671,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "118 km from Chennai",
     context: "3 resources in range",
     created_at: minutesAgo(2),
-    created_at_ist: "26 Oct 2026 · 22:19 IST",
     acknowledged_by: null,
     acknowledged_at: null,
     target_agency: "city_emergency_mgmt",
@@ -729,7 +729,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Philippines",
     context: "no registered resources in region",
     created_at: minutesAgo(19),
-    created_at_ist: "26 Oct 2026 · 22:02 IST",
     acknowledged_by: null,
     acknowledged_at: null,
     target_agency: "national_ndrf",
@@ -771,7 +770,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Mumbai",
     context: "",
     created_at: minutesAgo(41),
-    created_at_ist: "26 Oct 2026 · 21:40 IST",
     acknowledged_by: null,
     acknowledged_at: null,
     target_agency: "city_emergency_mgmt",
@@ -812,7 +810,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Erode",
     context: "",
     created_at: minutesAgo(120),
-    created_at_ist: "26 Oct 2026 · 20:20 IST",
     acknowledged_by: "R. Kumar",
     acknowledged_at: minutesAgo(105),
     target_agency: "city_emergency_mgmt",
@@ -843,7 +840,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Chennai Central",
     context: "water level rising +0.18 m/h",
     created_at: minutesAgo(180),
-    created_at_ist: "26 Oct 2026 · 19:21 IST",
     acknowledged_by: "M. Devi",
     acknowledged_at: minutesAgo(172),
     target_agency: "city_emergency_mgmt",
@@ -877,7 +873,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Chennai",
     context: "reroute advisory active",
     created_at: minutesAgo(260),
-    created_at_ist: "26 Oct 2026 · 18:01 IST",
     acknowledged_by: "A. Nair",
     acknowledged_at: minutesAgo(245),
     target_agency: "city_emergency_mgmt",
@@ -911,7 +906,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Ennore",
     context: "high tide at 23:30 IST",
     created_at: minutesAgo(340),
-    created_at_ist: "26 Oct 2026 · 16:41 IST",
     acknowledged_by: "R. Kumar",
     acknowledged_at: minutesAgo(325),
     target_agency: "city_emergency_mgmt",
@@ -942,7 +936,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Nagapattinam",
     context: "harbour shelter advisory issued",
     created_at: minutesAgo(420),
-    created_at_ist: "26 Oct 2026 · 15:21 IST",
     acknowledged_by: "K. Selvam",
     acknowledged_at: minutesAgo(400),
     target_agency: "city_emergency_mgmt",
@@ -976,7 +969,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Tiruvallur",
     context: "spillway watch enabled",
     created_at: minutesAgo(510),
-    created_at_ist: "26 Oct 2026 · 13:51 IST",
     acknowledged_by: "M. Devi",
     acknowledged_at: minutesAgo(495),
     target_agency: "city_emergency_mgmt",
@@ -1007,7 +999,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Andaman Sea",
     context: "no tsunami threat",
     created_at: minutesAgo(620),
-    created_at_ist: "26 Oct 2026 · 12:01 IST",
     acknowledged_by: "A. Nair",
     acknowledged_at: minutesAgo(608),
     target_agency: "city_emergency_mgmt",
@@ -1038,7 +1029,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Vellore",
     context: "ambient 38.6 °C",
     created_at: minutesAgo(780),
-    created_at_ist: "26 Oct 2026 · 09:21 IST",
     acknowledged_by: "R. Kumar",
     acknowledged_at: minutesAgo(760),
     target_agency: "city_emergency_mgmt",
@@ -1069,7 +1059,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Pulicat",
     context: "winds below 30 km/h",
     created_at: minutesAgo(920),
-    created_at_ist: "26 Oct 2026 · 07:01 IST",
     acknowledged_by: "K. Selvam",
     acknowledged_at: minutesAgo(905),
     target_agency: "city_emergency_mgmt",
@@ -1100,7 +1089,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Adyar",
     context: "archived flood watch",
     created_at: minutesAgo(60 * 24 * 3),
-    created_at_ist: "23 Oct 2026 · 14:15 IST",
     acknowledged_by: "M. Devi",
     acknowledged_at: minutesAgo(60 * 24 * 3 - 15),
     target_agency: "city_emergency_mgmt",
@@ -1131,7 +1119,6 @@ export const MOCK_ALERTS: AlertItem[] = [
     location: "Nicobar Ridge",
     context: "resolved multi-agency drill",
     created_at: minutesAgo(60 * 24 * 12),
-    created_at_ist: "14 Oct 2026 · 11:05 IST",
     acknowledged_by: "A. Nair",
     acknowledged_at: minutesAgo(60 * 24 * 12 - 20),
     target_agency: "city_emergency_mgmt",
@@ -1175,6 +1162,8 @@ export const MOCK_INCIDENTS: IncidentSummary[] = [
     count: 14,
     state: "Tamil Nadu",
     district: "Chennai Central",
+    severity: 0.88,
+    status: "ACTIVE",
   },
   {
     incident_id: INC_2,
@@ -1184,6 +1173,8 @@ export const MOCK_INCIDENTS: IncidentSummary[] = [
     count: 3,
     state: "Tamil Nadu",
     district: "Adyar",
+    severity: 0.22,
+    status: "ASSESSING",
   },
   {
     incident_id: "INC-2039",
@@ -1193,6 +1184,8 @@ export const MOCK_INCIDENTS: IncidentSummary[] = [
     count: 8,
     state: "Offshore",
     district: "Bay / Cyclone Track",
+    severity: 0.91,
+    status: "ASSESSING",
   },
   {
     incident_id: "INC-2036",
@@ -1202,6 +1195,8 @@ export const MOCK_INCIDENTS: IncidentSummary[] = [
     count: 6,
     state: "Maharashtra",
     district: "Mumbai Andheri",
+    severity: 0.76,
+    status: "ACTIVE",
   },
   {
     incident_id: "INC-2033",
@@ -1211,8 +1206,50 @@ export const MOCK_INCIDENTS: IncidentSummary[] = [
     count: 4,
     state: "Tamil Nadu",
     district: "Erode",
+    severity: 0.55,
+    status: "ASSESSING",
   },
 ];
+
+// Event timeline for the /map replay, the incident detail feed and the
+// "Events in the last 6h" count. Built from the incidents themselves so the
+// two never disagree: each incident gets a few events ending at its last_ts,
+// spread back through the window, with one weather reading per incident.
+const TIMELINE_SOURCES = ["iot", "iot", "citizen", "satellite"] as const;
+const DEMO_WEATHER: Record<string, NonNullable<TimelineEvent["weather"]>> = {
+  [INC_1]: { location: "Chennai Central", temp_c: 27.4, humidity_pct: 94, wind_speed_kmh: 38, alert: "Heavy rain, flooding likely" },
+  [INC_2]: { location: "Adyar", temp_c: 28.1, humidity_pct: 88, wind_speed_kmh: 24 },
+  "INC-2036": { location: "Mumbai Andheri", temp_c: 29.0, humidity_pct: 90, wind_speed_kmh: 22, alert: "Heavy rainfall, 96 mm in 24 h" },
+  "INC-2033": { location: "Erode", temp_c: 39.8, humidity_pct: 41, wind_speed_kmh: 9, alert: "Heat index above 41 °C" },
+};
+
+export function mockTimeline(incidents: IncidentSummary[] = MOCK_INCIDENTS, hours = 6): TimelineEvent[] {
+  const now = Date.now();
+  const since = now - hours * 3_600_000;
+  const events: TimelineEvent[] = [];
+  incidents.forEach((inc, n) => {
+    const lastMs = Math.min(inc.last_ts * 1000, now);
+    const total = Math.max(1, Math.min(inc.count, 8));
+    for (let i = 0; i < total; i += 1) {
+      const ms = lastMs - i * 23 * 60_000 - n * 3 * 60_000;
+      if (ms < since) break;
+      const weather = i === 1 ? DEMO_WEATHER[inc.incident_id] : undefined;
+      // Small fixed offsets so pins sit around the incident, not on top of it.
+      const dLat = (((i * 37 + n * 11) % 9) - 4) * 0.004;
+      const dLon = (((i * 53 + n * 7) % 9) - 4) * 0.004;
+      events.push({
+        id: `evt-demo-${inc.incident_id}-${i}`,
+        incident_id: inc.incident_id,
+        source_type: weather ? "weather" : TIMELINE_SOURCES[(i + n) % TIMELINE_SOURCES.length],
+        received_at: new Date(ms).toISOString(),
+        latitude: inc.lat == null ? null : inc.lat + dLat,
+        longitude: inc.lon == null ? null : inc.lon + dLon,
+        ...(weather ? { weather } : {}),
+      });
+    }
+  });
+  return events.sort((a, b) => a.received_at.localeCompare(b.received_at));
+}
 
 export function mockIncidentState(
   incidentId: string,

@@ -192,6 +192,10 @@ export default function MapView({
   const mapRef = useRef<MaplibreMap | null>(null);
   const loadedRef = useRef(false);
   const [mapLoaded, setMapLoaded] = useState(false);
+  // Set when MapLibre can't start, most often because the browser has WebGL
+  // turned off or unavailable. The page keeps working and shows a notice in
+  // place of the map instead of crashing the whole route.
+  const [mapFailed, setMapFailed] = useState(false);
   const [themeKey, setThemeKey] = useState<"dark" | "light">(() =>
     currentThemeIsLight() ? "light" : "dark"
   );
@@ -205,13 +209,22 @@ export default function MapView({
 
   useEffect(() => {
     if (!containerRef.current) return;
-    const map = new MaplibreMap({
-      container: containerRef.current,
-      style: process.env.NEXT_PUBLIC_MAP_STYLE_URL || DEFAULT_MAP_STYLE,
-      center: [80.295, 13.048],
-      zoom: 11.4,
-      pitch: 0,
-    });
+    let map: MaplibreMap;
+    try {
+      map = new MaplibreMap({
+        container: containerRef.current,
+        style: process.env.NEXT_PUBLIC_MAP_STYLE_URL || DEFAULT_MAP_STYLE,
+        center: [80.295, 13.048],
+        zoom: 11.4,
+        pitch: 0,
+      });
+    } catch (err) {
+      // MapLibre throws from its constructor when WebGL can't be created.
+      // Without this the error escapes the effect and takes the page down.
+      console.warn("Map could not start:", err);
+      queueMicrotask(() => setMapFailed(true));
+      return;
+    }
     mapRef.current = map;
 
     map.on("load", () => {
@@ -433,7 +446,18 @@ export default function MapView({
         ref={containerRef}
         className="absolute inset-0 h-full w-full bg-console-surface-container-low"
       />
-      {!hasIncidents && (
+      {mapFailed && (
+        <div
+          role="status"
+          className="absolute inset-0 z-10 flex items-center justify-center p-6 text-center"
+        >
+          <div className="max-w-xs rounded-lg border border-console-outline-variant/40 bg-console-surface/90 px-4 py-3 font-console-body-sm text-[12px] text-console-on-surface-variant shadow-lg backdrop-blur-xl">
+            The map can&apos;t load in this browser because WebGL is turned off or
+            not supported. Everything else on this page still works.
+          </div>
+        </div>
+      )}
+      {!hasIncidents && !mapFailed && (
         <div
           role="status"
           className="pointer-events-none absolute top-3 left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full border border-console-outline-variant/40 bg-console-surface/90 px-console-md py-1 font-console-body-sm text-[11px] text-console-on-surface-variant shadow-lg backdrop-blur-xl"
