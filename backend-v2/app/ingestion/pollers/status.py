@@ -6,8 +6,13 @@ per-incident DB state but this is cheap, read-mostly operational data with
 no correctness requirement, so it doesn't need a DB table or Redis key."""
 
 import threading
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
+
+# How many past runs (all sources together) the history keeps. At the default
+# 5-minute interval and 3 sources this is a little over 16 hours.
+HISTORY_LIMIT = 600
 
 
 @dataclass
@@ -17,10 +22,35 @@ class PollStatus:
     last_error: str | None = None
 
 
+@dataclass
+class PollRun:
+    """One finished poll run, kept for the Data sources page's history."""
+
+    source: str
+    run_at: datetime
+    fetched: int
+    ingested: int
+    skipped_duplicate: int
+    error: str | None
+
+
 class StatusStore:
-    def __init__(self):
+    def __init__(self, history_limit: int = HISTORY_LIMIT):
         self._lock = threading.Lock()
         self._status: dict[str, PollStatus] = {}
+        self._history: deque[PollRun] = deque(maxlen=history_limit)
+
+    def record_run(
+        self, source: str, *, run_at: datetime, fetched: int, ingested: int, skipped_duplicate: int, error: str | None
+    ) -> None:
+        with self._lock:
+            self._history.append(PollRun(source, run_at, fetched, ingested, skipped_duplicate, error))
+
+    def history(self, *, source: str | None = None, limit: int = 50) -> list[PollRun]:
+        """Newest first, optionally for one source."""
+        with self._lock:
+            runs = [r for r in reversed(self._history) if source is None or r.source == source]
+        return runs[:limit]
 
     def record_success(self, source: str, *, count: int, run_at: datetime) -> None:
         with self._lock:

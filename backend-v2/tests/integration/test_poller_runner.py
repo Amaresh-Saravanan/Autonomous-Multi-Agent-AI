@@ -149,6 +149,8 @@ def test_run_once_isolates_failure_from_other_sources(db, monkeypatch):
     assert result.error is not None
     assert "unreachable" in result.error
     assert runner.status.get("usgs").last_error is not None
+    (run,) = runner.status.history()
+    assert run.source == "usgs" and run.ingested == 0 and "unreachable" in run.error
 
     # a second source on a fresh runner (same process) is unaffected
     gdacs_client = httpx.Client(transport=httpx.MockTransport(_gdacs_handler))
@@ -156,6 +158,8 @@ def test_run_once_isolates_failure_from_other_sources(db, monkeypatch):
     other_result = other_runner.run_once("gdacs")
     assert other_result.error is None
     assert other_result.ingested == 1
+    (ok_run,) = other_runner.status.history(source="gdacs")
+    assert ok_run.ingested == 1 and ok_run.error is None
 
 
 class _BrokenDedup:

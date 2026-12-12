@@ -3,21 +3,26 @@ need: per-agent blackboard state (with surfaced conflicts, PRD AC-4) and the
 severity grid (PRD DS-1)."""
 
 import uuid
+from datetime import timedelta
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.geo import cell_id, cell_polygon
 from app.incidents.forecast import METRIC, build_forecast
 from app.incidents.schemas import IncidentResponse
 from app.incidents.service import IncidentService
 from app.infrastructure.database import get_db
-from app.models.incident import Event
-from app.models.security import RoleEnum
+from app.models.audit import ActorTypeEnum
+from app.models.incident import Event, IncidentStatusEnum
+from app.models.security import RoleEnum, User
 from app.orchestration.state import BlackboardService, get_blackboard_service
 from app.recommendations.conflict import ConflictDetector
 from app.security.permissions import require_role
+from app.services.audit_service import record as audit_record
 
 router = APIRouter(prefix="/api/v1/incidents", tags=["incidents"])
 
@@ -36,6 +41,41 @@ def list_incidents(db: Session = Depends(get_db), user=Depends(require_role(Role
         item.event_count = counts.get(incident.id, 0)
         out.append(item)
     return out
+
+
+# Weather payload fields the map's weather card shows. Anything else in a
+# payload stays server-side.
+_WEATHER_FIELDS = ("location", "temp_c", "humidity_pct", "wind_speed_kmh", "alert")
+
+
+@router.get("/timeline")
+def incident_timeline(
+    hours: int = Query(6, ge=1, le=48),
+    db: Session = Depends(get_db),
+    user=Depends(require_role(RoleEnum.VIEWER)),
+) -> dict:
+    """Events from the last `hours`, oldest first, for the map's replay bar
+    and its weather card. Defined before /{incident_id} so "timeline" is not
+    parsed as an incident id."""
+    since = clock.now() - timedelta(hours=hours)
+    # Newest 2000, then flipped, so a busy window keeps its latest events.
+    rows = list(reversed(db.scalars(
+        select(Event).where(Event.received_at >= since).order_by(Event.received_at.desc()).limit(2000)
+    ).all()))
+    events = []
+    for e in rows:
+        item = {
+            "id": str(e.id),
+            "incident_id": str(e.incident_id) if e.incident_id else None,
+            "source_type": e.source_type,
+            "received_at": clock.aware(e.received_at).isoformat(),
+            "latitude": e.latitude,
+            "longitude": e.longitude,
+        }
+        if e.source_type == "weather" and isinstance(e.payload, dict):
+            item["weather"] = {k: e.payload.get(k) for k in _WEATHER_FIELDS if k in e.payload}
+        events.append(item)
+    return {"since": since.isoformat(), "hours": hours, "events": events}
 
 
 @router.get("/{incident_id}", response_model=IncidentResponse)
@@ -116,3 +156,40 @@ def get_incident_forecast(
         if p.get("metric") == METRIC and isinstance(p.get("reading"), (int, float))
     ]
     return build_forecast(readings)
+
+
+class IncidentStatusUpdate(BaseModel):
+    status: IncidentStatusEnum
+
+
+@router.patch("/{incident_id}/status", response_model=IncidentResponse)
+def update_incident_status(
+    incident_id: uuid.UUID,
+    body: IncidentStatusUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role(RoleEnum.OPERATOR)),
+) -> IncidentResponse:
+    """Move an incident to another status (the Incidents board's drag and
+    drop). Operator and up; every change is audited with the old and new
+    status. Moving to RESOLVED or CLOSED stamps closed_at; moving back to an
+    open status clears it."""
+    incident = IncidentService(db).get(incident_id)
+    before = incident.status
+    if before != body.status:
+        incident.status = body.status
+        closing = body.status in (IncidentStatusEnum.RESOLVED, IncidentStatusEnum.CLOSED)
+        incident.closed_at = (incident.closed_at or clock.now()) if closing else None
+        db.commit()
+        db.refresh(incident)
+        audit_record(
+            db,
+            actor_type=ActorTypeEnum.USER,
+            actor_id=user.email,
+            agency_id=user.agency_id,
+            action="incident_status_change",
+            incident_id=incident.id,
+            metadata={"from": before.value, "to": body.status.value},
+        )
+    item = IncidentResponse.model_validate(incident)
+    item.event_count = _event_counts(db).get(incident.id, 0)
+    return item

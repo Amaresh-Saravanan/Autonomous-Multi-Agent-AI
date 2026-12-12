@@ -6,7 +6,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, Float, ForeignKey, Index, JSON, String, Uuid
+from sqlalchemy import DateTime, Float, ForeignKey, Index, Integer, JSON, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPkMixin, enum_column
@@ -34,6 +34,8 @@ class Incident(Base, UUIDPkMixin, TimestampMixin):
     )
 
     status: Mapped[IncidentStatusEnum] = mapped_column(enum_column(IncidentStatusEnum), default=IncidentStatusEnum.DETECTED)
+    # Human-readable sequence number, shown as "INC-<number>". Assigned on create.
+    number: Mapped[int | None] = mapped_column(Integer, nullable=True, unique=True)
     severity: Mapped[float] = mapped_column(Float, default=0.0)
     location_state: Mapped[LocationStateEnum] = mapped_column(enum_column(LocationStateEnum), default=LocationStateEnum.UNKNOWN)
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)

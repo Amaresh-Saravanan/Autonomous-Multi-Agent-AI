@@ -13,7 +13,10 @@ import type {
   MetricsSummary,
   Recommendation,
   RecommendationStatus,
+  ResourceCategory,
+  ResourceItem,
   ResourcesResponse,
+  TimelineEvent,
 } from "./types";
 
 // Backend V2 base URL. NEXT_PUBLIC_* is inlined at BUILD time, so production
@@ -117,6 +120,8 @@ export function toIncidentSummary(w: WireIncident): IncidentSummary {
     count: w.event_count ?? 0,
     state: w.state_region,
     district: w.district,
+    severity: w.severity,
+    status: w.status,
   };
 }
 
@@ -252,6 +257,13 @@ export async function fetchForecast(token: string | null, incidentId: string): P
   return res.json();
 }
 
+export async function fetchTimeline(token: string | null, hours = 6): Promise<TimelineEvent[]> {
+  const res = await authFetch(`${API_BASE}/api/v1/incidents/timeline?hours=${hours}`, token);
+  if (!res.ok) throw new Error(`timeline fetch failed: ${res.status}`);
+  const body = (await res.json()) as { events: TimelineEvent[] };
+  return body.events.map((e) => ({ ...e, received_at: utc(e.received_at) }));
+}
+
 export async function fetchAudit(token: string | null): Promise<AuditEntry[]> {
   const res = await authFetch(`${API_BASE}/api/v1/audit`, token);
   if (!res.ok) throw new Error(`audit fetch failed: ${res.status}`);
@@ -306,6 +318,43 @@ export async function decideRecommendation(
   });
   if (!res.ok) throw new Error(`decide failed: ${res.status}`);
   return toRecommendation(await res.json());
+}
+
+export type IncidentStatus = "DETECTED" | "ASSESSING" | "ACTIVE" | "CONTAINED" | "RESOLVED" | "CLOSED";
+
+// Operator+; the backend audits every change.
+export async function updateIncidentStatus(
+  token: string | null,
+  incidentId: string,
+  status: IncidentStatus
+): Promise<IncidentSummary> {
+  const res = await authFetch(`${API_BASE}/api/v1/incidents/${incidentId}/status`, token, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) throw new ApiError(`status change failed: ${res.status}`, res.status);
+  return toIncidentSummary(await res.json());
+}
+
+export type ResourceUpdate = { status: string } | { free_beds: number } | { occupied: number };
+
+// Operator+, own agency only (admins: any); the backend audits every change
+// and answers with the item in GET /resources' shape.
+export async function updateResource(
+  token: string | null,
+  category: ResourceCategory,
+  id: string,
+  change: ResourceUpdate
+): Promise<ResourceItem> {
+  const res = await authFetch(`${API_BASE}/api/v1/resources/${category}/${id}`, token, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(change),
+  });
+  if (!res.ok) throw new ApiError(`resource update failed: ${res.status}`, res.status);
+  const item = (await res.json()) as ResourceItem;
+  return category === "hospitals" ? { ...item, capacity: item.capacity ?? item.beds_total } : item;
 }
 
 // ---------------------------------------------------------------------------
@@ -487,5 +536,32 @@ export async function fetchPollStatus(token: string | null): Promise<PollStatusM
 
 export async function triggerPoll(token: string | null, source: PollSource): Promise<PollResult> {
   const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/${source}`, token, { method: "POST" });
+  return res.json();
+}
+
+export interface PollRun extends PollResult {
+  source: PollSource;
+  run_at: string;
+}
+
+// GET /api/v1/ingestion/poll/history (admin): recent runs, newest first. In
+// backend memory like /poll/status, so it starts empty after a restart.
+export async function fetchPollHistory(token: string | null, limit = 100): Promise<PollRun[]> {
+  const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/history?limit=${limit}`, token);
+  const body = (await res.json()) as { runs: PollRun[] };
+  return body.runs.map((r) => ({ ...r, run_at: utc(r.run_at) }));
+}
+
+export interface PollConfig {
+  enabled: boolean;
+  interval_seconds: number;
+  min_magnitude: number;
+  points: { name: string; lat: number; lon: number }[];
+  bbox: { min_lon: number; min_lat: number; max_lon: number; max_lat: number };
+}
+
+// GET /api/v1/ingestion/poll/config (admin): what the pollers cover.
+export async function fetchPollConfig(token: string | null): Promise<PollConfig> {
+  const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/config`, token);
   return res.json();
 }

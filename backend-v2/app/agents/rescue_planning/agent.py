@@ -3,6 +3,7 @@ persisted resources passed in via `context.resources["teams"]` — no direct
 DB/registry import (V1 problem #9) and no hardcoded fallback coordinate
 when the incident's location is unknown (Phase 13)."""
 
+from app.agents.alternatives import nearest_alternatives
 from app.agents.base import AgentContext, AgentResult, BaseAgent
 from app.geo import distance_km
 from app.models.agent import AgentStatusEnum
@@ -38,7 +39,12 @@ class RescuePlanningAgent(BaseAgent):
                 f"[{priority}] severity {severity:.2f}, est. {affected} affected. "
                 f"Nearest available team: {nearest['name']} ({dist:.1f}km)."
             )
-            confidence, details = 0.8, {"assigned_team": nearest, "priority": priority, "distance_km": dist}
+            alternatives = nearest_alternatives(
+                nearest, available, lat=lat, lon=lon, text=lambda t: f"Dispatch {t['name']}"
+            )
+            confidence, details = 0.8, {
+                "assigned_team": nearest, "priority": priority, "distance_km": dist, "alternatives": alternatives,
+            }
 
         return AgentResult(
             agent_id=self.id,

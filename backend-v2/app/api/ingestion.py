@@ -9,9 +9,10 @@ ingestion -- they trigger/inspect polling, they don't submit events."""
 
 import dataclasses
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
+from app.config import get_settings
 from app.infrastructure.database import get_db
 from app.infrastructure.queue import QueueService, get_queue_service
 from app.ingestion.pollers.runner import SOURCES, get_default_runner
@@ -95,4 +96,45 @@ def poll_status(admin: User = Depends(require_role(RoleEnum.ADMIN))) -> dict:
             "last_error": entry.last_error,
         }
         for source, entry in status_store.all().items()
+    }
+
+
+@router.get("/poll/history")
+def poll_history(
+    source: str | None = None,
+    limit: int = Query(50, ge=1, le=200),
+    admin: User = Depends(require_role(RoleEnum.ADMIN)),
+) -> dict:
+    """Recent poll runs, newest first. In memory like /poll/status, so it
+    starts empty again when the backend restarts."""
+    if source is not None and source not in SOURCES:
+        raise HTTPException(status_code=400, detail=f"Unknown poll source '{source}'; valid: {SOURCES}")
+    runs = get_default_runner().status.history(source=source, limit=limit)
+    return {
+        "runs": [
+            {
+                "source": r.source,
+                "run_at": r.run_at.isoformat(),
+                "fetched": r.fetched,
+                "ingested": r.ingested,
+                "skipped_duplicate": r.skipped_duplicate,
+                "error": r.error,
+            }
+            for r in runs
+        ]
+    }
+
+
+@router.get("/poll/config")
+def poll_config(admin: User = Depends(require_role(RoleEnum.ADMIN))) -> dict:
+    """What the pollers cover: Open-Meteo's forecast points and the USGS
+    search box, plus whether background polling is on and how often."""
+    settings = get_settings()
+    min_lon, min_lat, max_lon, max_lat = settings.poller_bbox_tuple
+    return {
+        "enabled": settings.pollers_enabled,
+        "interval_seconds": settings.poll_interval_seconds,
+        "min_magnitude": settings.poller_min_magnitude,
+        "points": [{"name": n, "lat": lat, "lon": lon} for n, lat, lon in settings.poller_points_list],
+        "bbox": {"min_lon": min_lon, "min_lat": min_lat, "max_lon": max_lon, "max_lat": max_lat},
     }

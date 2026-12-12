@@ -75,13 +75,17 @@ function severityMarkerEl(sev: number): HTMLElement {
   return wrapMarker(dot);
 }
 
-// GET /incidents doesn't carry severity into IncidentSummary yet, so incident
-// pins are neutral rings; the selected one is filled with the primary colour
-// and a dashed halo.
-function incidentMarkerEl(selected: boolean): HTMLElement {
+// Incident pins take their severity colour when GET /incidents sends one
+// (the shape still allows it to be missing, e.g. old mock data), else a
+// neutral ring. The selected pin is filled with the primary colour and gets a
+// dashed halo.
+function incidentMarkerEl(selected: boolean, sev?: number): HTMLElement {
   const dot = document.createElement("div");
-  const color = selected ? PRIMARY_HEX : "#8c909f";
-  dot.style.cssText = `width:14px;height:14px;box-sizing:border-box;border-radius:50%;border:3px solid ${color};background:${selected ? PRIMARY_HEX : MARKER_GAP};`;
+  const sevColor =
+    sev == null ? "#8c909f" : sev >= 0.85 ? SEV_HEX.critical : sev >= 0.5 ? SEV_HEX.high : SEV_HEX.low;
+  const color = selected ? PRIMARY_HEX : sevColor;
+  dot.style.cssText = `width:14px;height:14px;box-sizing:border-box;border-radius:50%;border:3px solid ${color};background:${selected || sev != null ? color : MARKER_GAP};`;
+  if (!selected && sev != null && sev >= 0.85) dot.style.boxShadow = `0 0 0 6px ${SEV_HEX.critical}40`;
   if (selected) {
     dot.style.outline = `1.5px dashed ${PRIMARY_HEX}`;
     dot.style.outlineOffset = "5px";
@@ -114,6 +118,9 @@ interface MapViewProps {
   incidents?: IncidentSummary[];
   selectedIncidentId?: string | null;
   onSelectIncident?: (incidentId: string) => void;
+  // Optional: hands the map instance to the page once its style has loaded,
+  // for page-level tools (measure, snapshot, replay). /command omits it.
+  onReady?: (map: MaplibreMap) => void;
 }
 
 // Deepens CARTO Dark Matter's default blacks/grays to match this dashboard's
@@ -160,6 +167,7 @@ export default function MapView({
   incidents,
   selectedIncidentId,
   onSelectIncident,
+  onReady,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MaplibreMap | null>(null);
@@ -167,6 +175,10 @@ export default function MapView({
   const resourceMarkersRef = useRef<Marker[]>([]);
   const incidentMarkersRef = useRef<Marker[]>([]);
   const recMarkersRef = useRef<Map<string, Marker>>(new Map());
+  const onReadyRef = useRef(onReady);
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  }, [onReady]);
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -220,6 +232,7 @@ export default function MapView({
         },
       });
       loadedRef.current = true;
+      onReadyRef.current?.(map);
     });
 
     return () => {
@@ -264,7 +277,7 @@ export default function MapView({
     incidents.forEach((inc) => {
       if (inc.lat == null || inc.lon == null) return;
       const selected = inc.incident_id === selectedIncidentId;
-      const marker = new Marker({ element: incidentMarkerEl(selected) })
+      const marker = new Marker({ element: incidentMarkerEl(selected, inc.severity) })
         .setLngLat([inc.lon, inc.lat])
         .setPopup(
           new Popup({ offset: 14 }).setText(

@@ -197,3 +197,23 @@ def test_ag7_localized_unavailable_and_honest_language_fallback():
     assert te.language == "en" and te.language_fallback
     te_none = assistant.chat(ChatRequest(message="xyzzy qwerty", language="te"))
     assert te_none.reasoning_mode == "unavailable" and te_none.language_fallback
+
+
+def test_alternatives_list_runner_up_options_with_reasons():
+    from app.agents.alternatives import nearest_alternatives
+
+    chosen = {"id": "t1", "name": "Team A", "lat": 13.0, "lon": 80.0}
+    others = [chosen,
+              {"id": "t2", "name": "Team B", "lat": 13.1, "lon": 80.0},
+              {"id": "t3", "name": "Team C", "lat": 13.5, "lon": 80.0},
+              {"id": "t4", "name": "Team D", "lat": 14.0, "lon": 80.0}]
+    alts = nearest_alternatives(chosen, others, lat=13.0, lon=80.0, text=lambda t: f"Dispatch {t['name']}")
+    assert [a["text"] for a in alts] == ["Dispatch Team B", "Dispatch Team C"]
+    assert alts[0]["rejected_because"].endswith("Team A is closer at 0.0 km")
+
+
+def test_ag3_records_alternatives_in_details():
+    result = RescuePlanningAgent().run(_known_location_context())
+    alts = result.recommendations[0]["details"]["alternatives"]
+    assert isinstance(alts, list)
+    assert all(set(a) == {"text", "rejected_because"} for a in alts)

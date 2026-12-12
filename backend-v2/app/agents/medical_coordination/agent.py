@@ -1,5 +1,6 @@
 """AG-4 Medical Coordination (Phase 15)."""
 
+from app.agents.alternatives import nearest_alternatives
 from app.agents.base import AgentContext, AgentResult, BaseAgent
 from app.geo import distance_km
 from app.models.agent import AgentStatusEnum
@@ -44,7 +45,16 @@ class MedicalCoordinationAgent(BaseAgent):
                 + (f" Dispatch ambulance {amb['id']}." if amb else " No ambulance available.")
             )
             confidence = 0.75
-            details = {"hospital": best, "ambulance": amb, "casualty_estimate": casualty_estimate}
+            def _why(h, km, best_km):
+                if h["free_beds"] < best["free_beds"]:
+                    return f"{h['free_beds']} free beds; {best['name']} has {best['free_beds']}"
+                return f"{km:.1f} km away; {best['name']} is closer at {best_km:.1f} km"
+
+            alternatives = nearest_alternatives(
+                best, candidates, lat=lat, lon=lon, text=lambda h: f"Send casualties to {h['name']}", reason=_why
+            )
+            details = {"hospital": best, "ambulance": amb, "casualty_estimate": casualty_estimate,
+                       "alternatives": alternatives}
 
         return AgentResult(
             agent_id=self.id,

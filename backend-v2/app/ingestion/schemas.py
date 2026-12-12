@@ -14,6 +14,8 @@ class IoTEvent(EventCreate):
     metric: str = "unknown"
     reading: float
     unit: str = ""
+    # Human place name when the feed gives one (e.g. USGS "45 km SW of X").
+    place: str | None = Field(default=None, max_length=200)
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
 
