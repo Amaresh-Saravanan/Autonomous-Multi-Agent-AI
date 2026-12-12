@@ -11,11 +11,14 @@ cancels them."""
 
 import json
 import logging
+import smtplib
+import ssl
+from email.message import EmailMessage
 from datetime import timedelta
 from typing import Protocol
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import clock
@@ -24,10 +27,13 @@ from app.infrastructure.redis import RedisLike, get_redis_client
 from app.models.alert import Alert, AlertStatusEnum
 from app.models.notification import AgencyChannel, AlertDelivery, ChannelEnum, DeliveryStatusEnum
 from app.models.security import Agency
+from app.security.outbound import UnsafeUrlError, check_webhook_url
+from app.services.dispatch_schedule import get_dispatch_schedule
 
 logger = logging.getLogger("app.delivery")
 
 NO_RESPONSE = 0  # error_code when the target never answered (timeout, DNS, refused)
+BLOCKED_TARGET = -1  # error_code when the webhook URL is not a public https address
 
 
 class DeliveryError(Exception):
@@ -42,13 +48,53 @@ class Sender(Protocol):
 
 
 class LoggingEmailSender:
-    """ponytail: no email provider is wired yet, so this logs and reports
-    success; the queued/delivered status flow is still real. Replace with an
-    SMTP or provider-API sender once one is configured."""
+    """Used when SMTP_HOST is not set (local dev, tests): logs and reports
+    success, so the queued/delivered status flow still runs end to end."""
 
     def send(self, delivery: AlertDelivery, alert: Alert) -> None:
         logger.info("email alert %s to %s (%s): %s", alert.id, delivery.recipient,
                     _mask(delivery.target), alert.message)
+
+
+class SmtpEmailSender:
+    """Sends the alert over SMTP (any provider: Gmail app password, Brevo,
+    SendGrid, Amazon SES SMTP). A rejected message fails with the server's
+    SMTP reply code; an unreachable server fails with NO_RESPONSE, and both
+    go through the normal retry/backoff."""
+
+    def send(self, delivery: AlertDelivery, alert: Alert) -> None:
+        s = get_settings()
+        msg = EmailMessage()
+        msg["From"] = s.smtp_from or s.smtp_username or "alerts@localhost"
+        msg["To"] = delivery.target or ""
+        msg["Subject"] = f"[{alert.level.value.upper()}] Disaster alert"
+        msg.set_content(
+            f"{alert.message}\n\nLevel: {alert.level.value}\nIncident: {alert.incident_id}\n"
+            f"Alert: {alert.id}\n\nSent to {delivery.recipient} by the disaster response platform."
+        )
+        try:
+            with smtplib.SMTP(s.smtp_host, s.smtp_port, timeout=s.smtp_timeout_seconds) as smtp:
+                if s.smtp_starttls:
+                    smtp.starttls(context=ssl.create_default_context())
+                if s.smtp_username and s.smtp_password:
+                    smtp.login(s.smtp_username, s.smtp_password)
+                smtp.send_message(msg)
+        except smtplib.SMTPResponseException as exc:
+            raise DeliveryError(exc.smtp_code, "smtp rejected") from exc
+        except smtplib.SMTPRecipientsRefused as exc:
+            code = next(iter(exc.recipients.values()))[0] if exc.recipients else NO_RESPONSE
+            raise DeliveryError(code, "recipient refused") from exc
+        except (OSError, smtplib.SMTPException) as exc:
+            raise DeliveryError(NO_RESPONSE, type(exc).__name__) from exc
+
+
+class _EmailSender:
+    """Picks SMTP when SMTP_HOST is configured, else the logging sender.
+    Decided per send so a settings change needs no code change."""
+
+    def send(self, delivery: AlertDelivery, alert: Alert) -> None:
+        sender = SmtpEmailSender() if get_settings().smtp_host else LoggingEmailSender()
+        sender.send(delivery, alert)
 
 
 class HttpWebhookSender:
@@ -56,8 +102,15 @@ class HttpWebhookSender:
 
     def send(self, delivery: AlertDelivery, alert: Alert) -> None:
         try:
+            target = check_webhook_url(delivery.target or "")
+        except UnsafeUrlError as exc:
+            # Re-checked at send time: a hostname that now resolves to a
+            # private address must not be fetched (SSRF).
+            raise DeliveryError(BLOCKED_TARGET, str(exc)) from exc
+        try:
             resp = httpx.post(
-                delivery.target or "",
+                target,
+                follow_redirects=False,
                 json={"alert_id": str(alert.id), "incident_id": str(alert.incident_id),
                       "level": alert.level.value, "message": alert.message},
                 timeout=get_settings().webhook_timeout_seconds,
@@ -69,7 +122,7 @@ class HttpWebhookSender:
 
 
 SENDERS: dict[ChannelEnum, Sender] = {
-    ChannelEnum.EMAIL: LoggingEmailSender(),
+    ChannelEnum.EMAIL: _EmailSender(),
     ChannelEnum.WEBHOOK: HttpWebhookSender(),
 }
 
@@ -80,7 +133,11 @@ def _mask(target: str | None) -> str:
     if "@" in target:
         name, _, domain = target.partition("@")
         return f"{name[:1]}***@{domain}"
-    return target.split("?", 1)[0]
+    # A webhook path often is the secret (chat webhooks put the token in
+    # it), so only the scheme and host are shown.
+    scheme, sep, rest = target.partition("://")
+    host = rest.split("/", 1)[0].split("?", 1)[0].rsplit("@", 1)[-1]
+    return f"{scheme}://{host}/…" if sep and host else "-"
 
 
 def broadcast(alert: Alert, event_type: str, extra: dict | None = None,
@@ -130,6 +187,8 @@ def create_deliveries(db: Session, alert: Alert) -> list[AlertDelivery]:
                 next_attempt_at=now if published else None,
             ))
     db.add_all(rows)
+    if published and any(r.channel != ChannelEnum.CONSOLE for r in rows):
+        get_dispatch_schedule().request(now)
     return rows
 
 
@@ -142,6 +201,7 @@ def on_published(db: Session, alert: Alert) -> None:
             d.status, d.attempt, d.last_attempt_at = DeliveryStatusEnum.DELIVERED, 1, now
         else:
             d.next_attempt_at = now
+            get_dispatch_schedule().request(now)
 
 
 def cancel_for_alert(db: Session, alert: Alert) -> int:
@@ -178,7 +238,7 @@ def process_due(db: Session, redis_client: RedisLike | None = None) -> int:
             d.status, d.error_code, d.next_attempt_at = DeliveryStatusEnum.DELIVERED, None, None
         except DeliveryError as exc:
             d.error_code = exc.error_code
-            if d.attempt >= d.max_attempts:
+            if d.attempt >= d.max_attempts or exc.error_code == BLOCKED_TARGET:
                 d.status, d.next_attempt_at = DeliveryStatusEnum.FAILED, None
             else:
                 delay = settings.delivery_backoff_seconds * 2 ** (d.attempt - 1)
@@ -205,7 +265,17 @@ def retry_failed(db: Session, alert: Alert) -> int:
     )).all()
     for d in failed:
         d.status, d.attempt, d.error_code, d.next_attempt_at = DeliveryStatusEnum.QUEUED, 0, None, now
+    if failed:
+        get_dispatch_schedule().request(now)
     return len(failed)
+
+
+def next_attempt_at(db: Session):
+    """Earliest pending email/webhook attempt, or None."""
+    return db.scalar(select(func.min(AlertDelivery.next_attempt_at)).where(
+        AlertDelivery.status.in_([DeliveryStatusEnum.QUEUED, DeliveryStatusEnum.RETRYING]),
+        AlertDelivery.channel != ChannelEnum.CONSOLE,
+    ))
 
 
 def channel_summary(deliveries: list[AlertDelivery]) -> dict:

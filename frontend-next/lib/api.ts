@@ -29,6 +29,7 @@ import type {
   SentAlert,
   TrailEntry,
   TimelineEvent,
+  ReviewStatus,
 } from "./types";
 import * as fx from "./mock-fixtures";
 
@@ -232,12 +233,17 @@ export function toIncidentSummary(w: WireIncident): IncidentSummary {
 }
 
 export function toAuditEntry(w: WireAudit): AuditEntry {
+  // Changes are logged as metadata {from, to}; show those as before/after.
+  const meta = (w.metadata ?? {}) as Record<string, unknown>;
+  const asObject = (v: unknown): Record<string, unknown> =>
+    v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : { value: v };
   return {
     actor: `${w.actor_type.toLowerCase()}:${w.actor_id}`,
     action: w.action,
     target: w.recommendation_id ?? w.incident_id ?? "—",
-    before: {},
-    after: w.metadata ?? {},
+    // AuditPage highlights after.from/after.to; Before shows the old value.
+    before: "from" in meta ? asObject(meta.from) : {},
+    after: meta,
     timestamp: utc(w.timestamp),
   };
 }
@@ -690,12 +696,34 @@ export async function fetchTimeline(token: string | null, hours = 6): Promise<Ti
   return body.events.map((e) => ({ ...e, received_at: utc(e.received_at) }));
 }
 
-export async function fetchAudit(token: string | null): Promise<AuditEntry[]> {
+export interface AuditFilters {
+  action?: string; // prefix, e.g. "resource_"
+  actorType?: "USER" | "AGENT" | "SYSTEM" | "DEVICE";
+  since?: string; // ISO time
+  until?: string;
+  limit?: number; // backend default 500, max 5000
+}
+
+function auditQuery(f: AuditFilters = {}): string {
+  const qs = new URLSearchParams();
+  if (f.action) qs.set("action", f.action);
+  if (f.actorType) qs.set("actor_type", f.actorType);
+  if (f.since) qs.set("since", f.since);
+  if (f.until) qs.set("until", f.until);
+  if (f.limit) qs.set("limit", String(f.limit));
+  const q = qs.toString();
+  return q ? `?${q}` : "";
+}
+
+export async function fetchAudit(token: string | null, filters: AuditFilters = {}): Promise<AuditEntry[]> {
   if (MOCK_MODE) {
     requireDemoRole(token, "admin", "audit fetch");
-    return clone(mockStore.audit).sort((a, b) => a.timestamp.localeCompare(b.timestamp));
+    return clone(mockStore.audit)
+      .filter((e) => !filters.action || e.action.startsWith(filters.action))
+      .filter((e) => !filters.actorType || e.actor.startsWith(filters.actorType.toLowerCase()))
+      .sort((a, b) => a.timestamp.localeCompare(b.timestamp));
   }
-  const res = await authFetch(`${API_BASE}/api/v1/audit`, token);
+  const res = await authFetch(`${API_BASE}/api/v1/audit${auditQuery(filters)}`, token);
   if (!res.ok) throw new Error(`audit fetch failed: ${res.status}`);
   const rows = ((await res.json()) as WireAudit[]).map(toAuditEntry);
   // The API returns newest-first; AuditPage expects oldest-first and reverses.
@@ -1402,4 +1430,194 @@ export interface PollConfig {
 export async function fetchPollConfig(token: string | null): Promise<PollConfig> {
   const res = await pollRequest(`${API_BASE}/api/v1/ingestion/poll/config`, token);
   return res.json();
+}
+
+// ---------------------------------------------------------------------------
+// Page actions added with the security audit (backend-v2 PR "pages live").
+// Each one has a demo-mode branch so NEXT_PUBLIC_MOCK_DATA=true still works.
+// ---------------------------------------------------------------------------
+
+async function jsonRequest<T>(token: string | null, path: string, method: string, body?: unknown): Promise<T> {
+  const res = await authFetch(`${API_BASE}${path}`, token, {
+    method,
+    headers: body === undefined ? {} : { "Content-Type": "application/json" },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = unwrapErrorPayload(await res.json().catch(() => null));
+    const msg = typeof detail.message === "string" ? detail.message : `${method} ${path} failed: ${res.status}`;
+    throw new ApiError(msg, res.status);
+  }
+  return (res.status === 204 ? undefined : await res.json()) as T;
+}
+
+// Citizens page: operator marks a report verified or dismissed.
+export async function reviewCitizenReport(
+  token: string | null,
+  eventId: string,
+  status: ReviewStatus
+): Promise<Pick<CitizenReport, "event_id" | "review_status" | "reviewed_by" | "reviewed_at">> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "operator", "report review");
+    const r = mockStore.reports.find((x) => x.event_id === eventId);
+    if (!r) throw new ApiError("report review failed: 404", 404);
+    r.review_status = status;
+    r.reviewed_by = status === "pending" ? null : demoActorName(token);
+    r.reviewed_at = status === "pending" ? null : new Date().toISOString();
+    return { event_id: eventId, review_status: status, reviewed_by: r.reviewed_by, reviewed_at: r.reviewed_at };
+  }
+  const out = await jsonRequest<{ event_id: string; review_status: ReviewStatus; reviewed_by: string | null; reviewed_at: string | null }>(
+    token, `/api/v1/citizen/reports/${encodeURIComponent(eventId)}`, "PATCH", { status });
+  return { ...out, reviewed_at: out.reviewed_at ? utc(out.reviewed_at) : null };
+}
+
+// Resources page: set how much of a supply the user's own agency holds.
+// Returns the new totals across agencies.
+export async function updateSupply(token: string | null, category: string, quantity: number): Promise<Record<string, number>> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "operator", "supply update");
+    if (!Number.isInteger(quantity) || quantity < 0) throw new ApiError("supply update failed: 422", 422);
+    mockStore.resources.supplies = { ...(mockStore.resources.supplies ?? {}), [category]: quantity };
+    return clone(mockStore.resources.supplies);
+  }
+  return jsonRequest(token, `/api/v1/resources/supplies/${encodeURIComponent(category)}`, "PATCH", { quantity });
+}
+
+// Resources page: send a team or ambulance to an incident, or release it
+// (incidentId null). The unit becomes deployed/dispatched or available.
+export async function assignResource(
+  token: string | null,
+  category: "teams" | "ambulances",
+  id: string,
+  incidentId: string | null
+): Promise<ResourceItem> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "operator", "assignment");
+    const item = (mockStore.resources[category] ?? []).find((r) => r.id === id);
+    if (!item) throw new ApiError("assignment failed: 404", 404);
+    if (category === "ambulances" && item.status === "offline" && incidentId) throw new ApiError("assignment failed: 409", 409);
+    item.assigned_incident_id = incidentId;
+    item.status = incidentId ? (category === "teams" ? "deployed" : "dispatched") : "available";
+    return clone(item);
+  }
+  return jsonRequest(token, `/api/v1/resources/${category}/${encodeURIComponent(id)}/assign`, "POST", {
+    incident_id: incidentId,
+  });
+}
+
+// Settings page: where alerts go besides the console. Targets come back
+// masked; admins add, pause and remove them.
+export interface AlertChannel {
+  id: string;
+  agency_id: string;
+  channel: "email" | "webhook";
+  target_masked: string;
+  enabled: boolean;
+}
+
+const mockChannels: AlertChannel[] = [
+  { id: "ch-1", agency_id: DEMO_AGENCY_ID, channel: "email", target_masked: "d***@city.example.org", enabled: true },
+];
+
+export async function fetchChannels(token: string | null, agencyId?: string): Promise<AlertChannel[]> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "operator", "channels fetch");
+    return clone(mockChannels);
+  }
+  const q = agencyId ? `?agency_id=${encodeURIComponent(agencyId)}` : "";
+  return jsonRequest(token, `/api/v1/channels${q}`, "GET");
+}
+
+export async function addChannel(
+  token: string | null,
+  body: { agency_id: string; channel: "email" | "webhook"; target: string }
+): Promise<AlertChannel> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "channel add");
+    const masked = body.channel === "email"
+      ? body.target.replace(/^(.).*@/, "$1***@")
+      : (() => { try { return `https://${new URL(body.target).host}/…`; } catch { return "-"; } })();
+    const ch: AlertChannel = { id: `ch-${Date.now()}`, agency_id: body.agency_id, channel: body.channel, target_masked: masked, enabled: true };
+    mockChannels.push(ch);
+    return clone(ch);
+  }
+  return jsonRequest(token, "/api/v1/channels", "POST", body);
+}
+
+export async function setChannelEnabled(token: string | null, id: string, enabled: boolean): Promise<AlertChannel> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "channel update");
+    const ch = mockChannels.find((c) => c.id === id);
+    if (!ch) throw new ApiError("channel update failed: 404", 404);
+    ch.enabled = enabled;
+    return clone(ch);
+  }
+  return jsonRequest(token, `/api/v1/channels/${encodeURIComponent(id)}`, "PATCH", { enabled });
+}
+
+export async function removeChannel(token: string | null, id: string): Promise<void> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "channel remove");
+    const i = mockChannels.findIndex((c) => c.id === id);
+    if (i >= 0) mockChannels.splice(i, 1);
+    return;
+  }
+  await jsonRequest<void>(token, `/api/v1/channels/${encodeURIComponent(id)}`, "DELETE");
+}
+
+// Settings page: sign out every device (all existing tokens stop working,
+// this one included).
+export async function logoutAll(token: string | null): Promise<void> {
+  if (MOCK_MODE) return;
+  await jsonRequest<void>(token, "/api/v1/auth/logout-all", "POST");
+}
+
+// Access page: team list and account changes (admin only).
+export interface ManagedUser {
+  id: string;
+  email: string;
+  role: "ADMIN" | "OPERATOR" | "VIEWER";
+  agency_id: string;
+  agency_name: string | null;
+  is_active: boolean;
+  must_change_password: boolean;
+  created_at: string | null;
+}
+
+const mockUsers: ManagedUser[] = [
+  { id: "u-admin", email: "admin@demo.example.org", role: "ADMIN", agency_id: DEMO_AGENCY_ID, agency_name: "City Emergency Management", is_active: true, must_change_password: false, created_at: null },
+  { id: "u-op", email: "operator@demo.example.org", role: "OPERATOR", agency_id: DEMO_AGENCY_ID, agency_name: "City Emergency Management", is_active: true, must_change_password: false, created_at: null },
+  { id: "u-viewer", email: "viewer@demo.example.org", role: "VIEWER", agency_id: DEMO_AGENCY_ID, agency_name: "City Emergency Management", is_active: true, must_change_password: false, created_at: null },
+];
+
+export async function fetchUsers(token: string | null): Promise<ManagedUser[]> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "users fetch");
+    return clone(mockUsers);
+  }
+  return jsonRequest(token, "/api/v1/users", "GET");
+}
+
+export async function updateUser(
+  token: string | null,
+  id: string,
+  change: { role?: ManagedUser["role"]; agency_id?: string; is_active?: boolean }
+): Promise<ManagedUser> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "user update");
+    const u = mockUsers.find((x) => x.id === id);
+    if (!u) throw new ApiError("user update failed: 404", 404);
+    Object.assign(u, change);
+    return clone(u);
+  }
+  return jsonRequest(token, `/api/v1/users/${encodeURIComponent(id)}`, "PATCH", change);
+}
+
+export async function resetUserPassword(token: string | null, id: string): Promise<{ email: string; temporary_password: string }> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "admin", "password reset");
+    const u = mockUsers.find((x) => x.id === id);
+    return { email: u?.email ?? "", temporary_password: "(demo mode: no password issued)" };
+  }
+  return jsonRequest(token, `/api/v1/users/${encodeURIComponent(id)}/reset-password`, "POST");
 }

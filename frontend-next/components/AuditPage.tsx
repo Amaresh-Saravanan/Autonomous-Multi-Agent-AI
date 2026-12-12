@@ -12,8 +12,9 @@ import type { AuditEntry } from "@/lib/types";
 // a table (newest first) and a detail panel showing what changed. Status and
 // resource changes carry "from"/"to" in their metadata, which the panel shows
 // as a highlighted before/after; every entry still shows its full Before and
-// After JSON. Export CSV writes the rows currently shown. All client-side:
-// GET /api/v1/audit already returns every entry.
+// After JSON. Export CSV writes the rows currently shown. The time range is
+// filtered by the backend (GET /api/v1/audit?since=...&limit=...); search
+// and kind chips filter the loaded rows.
 
 const GLASS =
   "rounded-2xl border border-[#8ea8ff]/20 bg-[#0c1328]/80 text-[#eef1ff] shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl";
@@ -36,10 +37,21 @@ const KIND_TONE: Record<Kind, string> = {
   system: "#7f8bb5",
 };
 
+type Range = "24h" | "7d" | "30d" | "all";
+const RANGES: { id: Range; label: string; hours?: number }[] = [
+  { id: "24h", label: "Last 24 hours", hours: 24 },
+  { id: "7d", label: "Last 7 days", hours: 24 * 7 },
+  { id: "30d", label: "Last 30 days", hours: 24 * 30 },
+  { id: "all", label: "All time" },
+];
+const AUDIT_LIMIT = 5000;
+
 function kindOf(e: AuditEntry): Kind {
   const a = e.action;
-  if (a.startsWith("resource_")) return "resource";
-  if (a.startsWith("access_") || a.startsWith("user_") || a === "password_changed") return "access";
+  if (a.startsWith("resource_") || a.startsWith("supply_")) return "resource";
+  if (a.startsWith("access_") || a.startsWith("user_") || a.startsWith("channel_") || a === "password_changed" || a === "sessions_revoked")
+    return "access";
+  if (a.startsWith("citizen_")) return "incident";
   if (a.startsWith("incident_") || a.startsWith("alert_") || a === "conflict_detected") return "incident";
   if (a.startsWith("recommendation_") || e.actor.startsWith("agent:")) return "decision";
   return "system";
@@ -77,8 +89,11 @@ function timeOf(iso: string): { clock: string; age: string } {
   };
 }
 
+// A cell starting with = + - @ (or tab/CR) would run as a formula in a
+// spreadsheet (OWASP CSV injection), so it gets a leading quote.
 function csvCell(v: string): string {
-  return /[",\n]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  const safe = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+  return /[",\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 function exportCsv(rows: AuditEntry[]) {
@@ -104,12 +119,15 @@ export default function AuditPage() {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<Kind | "all">("all");
   const [selected, setSelected] = useState<AuditEntry | null>(null);
+  const [range, setRange] = useState<Range>("7d");
 
   useEffect(() => {
-    fetchAudit(token)
+    const hours = RANGES.find((r) => r.id === range)?.hours;
+    const since = hours ? new Date(Date.now() - hours * 3_600_000).toISOString() : undefined;
+    fetchAudit(token, { since, limit: AUDIT_LIMIT })
       .then((data) => setEntries([...data].reverse()))
       .catch(() => setForbidden(true));
-  }, [token]);
+  }, [token, range]);
 
   const counts = useMemo(() => {
     const c: Record<string, number> = { all: entries?.length ?? 0 };
@@ -168,6 +186,23 @@ export default function AuditPage() {
             className="h-9 w-72 rounded-xl border border-[#8ea8ff]/20 bg-white/5 pl-8 pr-3 text-[13px] text-[#eef1ff] outline-none placeholder:text-[#7f8bb5] focus:border-[#8ea8ff]/50"
           />
         </label>
+        <label className="flex items-center gap-1.5 text-xs text-[#a9b4d6]">
+          <span className="sr-only">Time range</span>
+          <select
+            value={range}
+            onChange={(e) => setRange(e.target.value as Range)}
+            className="h-9 rounded-xl border border-[#8ea8ff]/20 bg-[#0c1328] px-2.5 text-[13px] text-[#eef1ff] outline-none focus:border-[#8ea8ff]/50"
+          >
+            {RANGES.map((r) => (
+              <option key={r.id} value={r.id}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {entries?.length === AUDIT_LIMIT && (
+          <span className="text-[11px] text-[#facc15]">Showing the newest {AUDIT_LIMIT}. Pick a shorter range to see all.</span>
+        )}
         <div role="radiogroup" aria-label="Filter by kind" className="flex flex-wrap gap-1.5">
           {KINDS.map((k) => {
             const on = kind === k.id;

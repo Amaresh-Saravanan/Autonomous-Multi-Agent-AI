@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Map as MaplibreMap } from "maplibre-gl";
-import { AlertTriangle, MapPin, Search, X } from "lucide-react";
+import { AlertTriangle, MapPin, Search, Sparkles, X } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { useOperationsData } from "@/lib/operations-context";
-import { ApiError, fetchIncidents, updateResource, type ResourceUpdate } from "@/lib/api";
+import { ApiError, assignResource, fetchIncidents, updateResource, updateSupply, type ResourceUpdate } from "@/lib/api";
 import type { IncidentSummary, ResourceCategory, ResourceItem } from "@/lib/types";
 import MapView from "./MapView";
 
@@ -15,7 +15,9 @@ import MapView from "./MapView";
 // to the most severe open incident) and supplies. Right: a large map, a
 // low-capacity alert and a details card where operators update a resource.
 // Everything the previous page had stays: per-category counts, supplies,
-// the per-category list and the under-20%-free capacity warning.
+// the per-category list and the under-20%-free capacity warning. Operators
+// can also send a team or ambulance to an incident (or release it), set
+// their agency's supply stock, and see AG-5's pending allocation advice.
 
 const GLASS =
   "rounded-2xl border border-[#8ea8ff]/20 bg-[#0c1328]/80 text-[#eef1ff] shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl";
@@ -68,7 +70,8 @@ function statusLine(category: ResourceCategory, item: ResourceItem): string {
     const occupied = Number(item.occupied ?? 0);
     return `${capacity - occupied}/${capacity} spaces free`;
   }
-  return String(item.status ?? "");
+  const status = String(item.status ?? "");
+  return item.assigned_incident_id ? `${status} · on ${String(item.assigned_incident_id).slice(0, 8)}` : status;
 }
 
 function kmBetween(a: [number, number], b: [number, number]): number {
@@ -93,7 +96,7 @@ function CapacityBar({ frac }: { frac: number }) {
 
 export default function ResourcesPage() {
   const { token, user } = useAuth();
-  const { resources } = useOperationsData();
+  const { resources, recommendations } = useOperationsData();
   const [activeCategory, setActiveCategory] = useState<ResourceCategory>("hospitals");
   const [query, setQuery] = useState("");
   const [incidents, setIncidents] = useState<IncidentSummary[]>([]);
@@ -104,6 +107,11 @@ export default function ResourcesPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [map, setMap] = useState<MaplibreMap | null>(null);
+  const [assignTo, setAssignTo] = useState("");
+  const [supplyOverride, setSupplyOverride] = useState<Record<string, number> | null>(null);
+  const [supplyKey, setSupplyKey] = useState("");
+  const [supplyQty, setSupplyQty] = useState("");
+  const [supplyMsg, setSupplyMsg] = useState<string | null>(null);
   const canEdit = user?.role === "operator" || user?.role === "admin";
 
   useEffect(() => {
@@ -158,9 +166,20 @@ export default function ResourcesPage() {
     }
   }
 
+  const openIncidents = useMemo(
+    () => incidents.filter((i) => !CLOSED.has(i.status ?? "")).sort((a, b) => (b.severity ?? 0) - (a.severity ?? 0)),
+    [incidents]
+  );
+  // AG-5 (resource allocation) advice still waiting for a decision.
+  const allocationAdvice = useMemo(
+    () => recommendations.filter((r) => r.agent_id === "AG-5" && r.status === "pending").slice(0, 3),
+    [recommendations]
+  );
+
   const select = (entry: Entry) => {
     setSelectedId(entry.item.id);
     setError(null);
+    setAssignTo(String(entry.item.assigned_incident_id ?? focus?.incident_id ?? ""));
     const { category, item } = entry;
     setDraft(
       category === "hospitals"
@@ -205,6 +224,46 @@ export default function ResourcesPage() {
     }
   };
 
+  const assign = async (incidentId: string | null) => {
+    if (!selected || (selected.category !== "teams" && selected.category !== "ambulances")) return;
+    const { category, item } = selected;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await assignResource(token, category, item.id, incidentId);
+      setEdits((e) => ({ ...e, [item.id]: { ...item, ...updated } }));
+      setDraft(String(updated.status ?? ""));
+    } catch (e) {
+      const code = e instanceof ApiError ? e.status : undefined;
+      setError(
+        code === 403
+          ? "You can only send your own agency's units."
+          : code === 409
+            ? "That unit is offline or the incident is already resolved."
+            : "Couldn't save the assignment."
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveSupply = async () => {
+    const key = supplyKey.trim().toLowerCase().replace(/\s+/g, "_");
+    const n = Number(supplyQty);
+    if (!/^[a-z0-9_-]{1,50}$/.test(key) || !Number.isInteger(n) || n < 0) {
+      setSupplyMsg("Pick a supply and enter a whole number, 0 or more.");
+      return;
+    }
+    setSupplyMsg(null);
+    try {
+      setSupplyOverride(await updateSupply(token, key, n));
+      setSupplyQty("");
+      setSupplyMsg("Saved your agency's stock.");
+    } catch (e) {
+      setSupplyMsg(e instanceof ApiError && e.status === 403 ? "Only operators and admins can change supplies." : "Couldn't save the stock.");
+    }
+  };
+
   if (!merged) {
     return (
       <div className="flex h-full items-center justify-center bg-[#070c1c]">
@@ -213,7 +272,7 @@ export default function ResourcesPage() {
     );
   }
 
-  const supplies = Object.entries(merged.supplies ?? {});
+  const supplies = Object.entries(supplyOverride ?? merged.supplies ?? {});
   const maxSupply = Math.max(1, ...supplies.map(([, v]) => v));
 
   return (
@@ -303,9 +362,9 @@ export default function ResourcesPage() {
             {list.length === 0 && <p className="px-4 py-3 text-[12px] text-[#a9b4d6]">No {LABELS[activeCategory].toLowerCase()} match.</p>}
           </section>
 
-          {supplies.length > 0 && (
+          {(supplies.length > 0 || canEdit) && (
             <section className={`${GLASS} p-4`}>
-              <h2 className={`${CAPS} mb-3`}>Supplies</h2>
+              <h2 className={`${CAPS} mb-3`}>Supplies (all agencies)</h2>
               <div className="flex flex-col gap-2.5">
                 {supplies.map(([key, value]) => (
                   <div key={key}>
@@ -317,6 +376,64 @@ export default function ResourcesPage() {
                   </div>
                 ))}
               </div>
+              {canEdit && (
+                <form
+                  className="mt-3 flex flex-wrap items-center gap-2 border-t border-[#8ea8ff]/10 pt-3"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    saveSupply();
+                  }}
+                >
+                  <label className="sr-only" htmlFor="supply-key">Supply</label>
+                  <input
+                    id="supply-key"
+                    list="supply-keys"
+                    value={supplyKey}
+                    onChange={(e) => setSupplyKey(e.target.value)}
+                    placeholder="Supply, e.g. water"
+                    maxLength={50}
+                    className="h-8 min-w-0 flex-1 rounded-lg border border-[#8ea8ff]/30 bg-[#0c1328] px-2 text-[12px]"
+                  />
+                  <datalist id="supply-keys">
+                    {supplies.map(([k]) => (
+                      <option key={k} value={k} />
+                    ))}
+                  </datalist>
+                  <label className="sr-only" htmlFor="supply-qty">Your agency&apos;s stock</label>
+                  <input
+                    id="supply-qty"
+                    type="number"
+                    min={0}
+                    value={supplyQty}
+                    onChange={(e) => setSupplyQty(e.target.value)}
+                    placeholder="Our stock"
+                    className="h-8 w-24 rounded-lg border border-[#8ea8ff]/30 bg-[#0c1328] px-2 font-mono text-[12px]"
+                  />
+                  <button type="submit" className="h-8 rounded-lg bg-[#8ea8ff] px-3 text-[12px] font-semibold text-[#0b1640]">
+                    Set
+                  </button>
+                  {supplyMsg && <p role="status" className="w-full text-[11px] text-[#a9b4d6]">{supplyMsg}</p>}
+                </form>
+              )}
+            </section>
+          )}
+
+          {allocationAdvice.length > 0 && (
+            <section className={`${GLASS} p-4`}>
+              <h2 className={`${CAPS} mb-3 flex items-center gap-1.5`}>
+                <Sparkles size={12} className="text-[#8ea8ff]" /> AG-5 allocation advice
+              </h2>
+              <ul className="flex flex-col gap-2">
+                {allocationAdvice.map((r) => (
+                  <li key={r.rec_id} className="text-[12px]">
+                    <Link href={`/incidents/${encodeURIComponent(r.incident_id)}`} className="font-semibold hover:underline">
+                      {r.title ?? r.action}
+                    </Link>
+                    <p className="line-clamp-2 text-[11px] text-[#a9b4d6]">{r.summary ?? r.rationale}</p>
+                  </li>
+                ))}
+              </ul>
+              <p className="mt-2 text-[10px] text-[#6f7ba3]">Approve or reject it on the incident page.</p>
             </section>
           )}
         </div>
@@ -422,6 +539,47 @@ export default function ResourcesPage() {
                       </Link>
                     )}
                   </div>
+                  {(selected.category === "teams" || selected.category === "ambulances") && (
+                    <div className="mt-1 flex flex-col gap-2 border-t border-[#8ea8ff]/10 pt-2">
+                      <label htmlFor="assign-incident" className="text-[11px] text-[#a9b4d6]">
+                        Send to incident
+                      </label>
+                      <select
+                        id="assign-incident"
+                        value={assignTo}
+                        onChange={(e) => setAssignTo(e.target.value)}
+                        className="h-9 rounded-lg border border-[#8ea8ff]/30 bg-[#0c1328] px-2 text-[12px]"
+                      >
+                        <option value="">Choose an open incident</option>
+                        {openIncidents.map((i) => (
+                          <option key={i.incident_id} value={i.incident_id}>
+                            {[i.district, i.state].filter(Boolean).join(", ") || i.incident_id.slice(0, 8)} · severity{" "}
+                            {(i.severity ?? 0).toFixed(2)}
+                          </option>
+                        ))}
+                      </select>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          disabled={saving || !assignTo}
+                          onClick={() => assign(assignTo)}
+                          className="flex-1 rounded-lg bg-[#fb923c] py-2 text-[12px] font-semibold text-[#1a0d05] disabled:opacity-50"
+                        >
+                          {selected.category === "teams" ? "Deploy" : "Dispatch"}
+                        </button>
+                        {Boolean(selected.item.assigned_incident_id) && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => assign(null)}
+                            className="flex-1 rounded-lg border border-[#8ea8ff]/30 bg-white/5 py-2 text-[12px] font-semibold disabled:opacity-50"
+                          >
+                            Release
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <p className="text-[11px] text-[#6f7ba3]">Only operators and admins can change resources.</p>

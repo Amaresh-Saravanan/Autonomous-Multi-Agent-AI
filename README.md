@@ -58,7 +58,8 @@ npm install
 npm run dev      # http://localhost:3000, connects to backend-v2
 ```
 
-For a production-style deploy (Docker Compose, TLS, env var reference), see
+To deploy on Vercel, Render, Neon and Upstash (free tiers), see
+`docs/DEPLOYMENT.md`. The older Docker Compose guide is in
 `docs/archive/DEPLOYMENT.md`.
 
 ## Folder map

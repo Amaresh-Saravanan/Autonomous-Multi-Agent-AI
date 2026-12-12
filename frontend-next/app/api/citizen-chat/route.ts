@@ -1,10 +1,12 @@
-import { BACKEND_URL, clientIp, deviceHeaders, json, rateLimited, readJson } from "@/lib/server/backend";
+import { BACKEND_URL, clientIp, deviceHeaders, json, rateLimited, readJson, rejectCrossSite } from "@/lib/server/backend";
 
 // Public citizen assistant (PRD UI-6 / AG-7). The browser talks to this
 // route; this route adds the citizen device credential server-side.
 const LANGUAGES = new Set(["en", "hi", "ta", "te", "bn", "mr"]);
 
 export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   if (rateLimited(`chat:${clientIp(request)}`, 20)) return json({ error: "rate_limited" }, 429);
 
   const body = await readJson(request);

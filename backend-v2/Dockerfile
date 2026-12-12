@@ -18,4 +18,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=20s \
 # the agent queue worker runs inside the API process (see app/main.py lifespan).
 # SEED_ON_START=1 runs the idempotent seed (admin + devices from env) first,
 # for hosts with no shell or pre-deploy hook. PORT is set by hosts like Render.
-CMD ["sh", "-c", "alembic upgrade head && if [ \"$SEED_ON_START\" = \"1\" ]; then python -m app.seed; fi && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8001} --proxy-headers --forwarded-allow-ips='*'"]
+# Forwarded headers are trusted only from FORWARDED_ALLOW_IPS (default: none
+# but localhost), so a client can't spoof its IP; the app reads the real
+# client IP itself with TRUSTED_PROXY_HOPS (app/security/client_ip.py).
+CMD ["sh", "-c", "alembic upgrade head && if [ \"$SEED_ON_START\" = \"1\" ]; then python -m app.seed; fi && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8001} --proxy-headers --forwarded-allow-ips=\"${FORWARDED_ALLOW_IPS:-127.0.0.1}\""]

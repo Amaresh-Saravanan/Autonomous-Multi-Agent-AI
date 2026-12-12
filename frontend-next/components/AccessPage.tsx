@@ -6,13 +6,15 @@ import { useAuth } from "@/lib/auth-context";
 import { approveAccessRequest, fetchAccessRequests, fetchAgencies, rejectAccessRequest } from "@/lib/api";
 import { relativeAge } from "@/lib/incident-format";
 import type { AccessRequest, AgencyOption } from "@/lib/types";
+import TeamPanel from "./TeamPanel";
 
 // Admin queue for signup and password-reset requests (SEC-1), "review inbox"
 // redesign (glass look). Left: pending requests with search, a kind filter
 // and how long each has waited. Right: the selected request in full with
 // agency/role pickers and Approve/Reject, then the history. Approving shows
 // the one-time temporary password HERE ONLY — the admin passes it to the user
-// through a trusted channel; the API never stores or re-shows it.
+// through a trusted channel; the API never stores or re-shows it. Below the
+// queue, the team list (TeamPanel) manages existing accounts.
 
 const GLASS =
   "rounded-2xl border border-[#8ea8ff]/20 bg-[#0c1328]/80 text-[#eef1ff] shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl";
@@ -357,6 +359,7 @@ export default function AccessPage() {
           )}
         </div>
       </div>
+      <TeamPanel agencies={agencies} />
     </div>
   );
 }
