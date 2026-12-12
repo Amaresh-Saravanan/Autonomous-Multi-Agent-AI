@@ -241,11 +241,41 @@
   --text-muted: var(--color-console-on-surface-variant);
   --accent: var(--color-console-primary);
 
-  --sev-low: #22c55e;
-  --sev-moderate: #eab308;
-  --sev-high: #f97316;
-  --sev-critical: #ef4444;
-  --sev-critical-glow: 0 0 12px rgba(239, 68, 68, 0.55);
+  --sev-low: #4ad18a;
+  --sev-moderate: #f2c744;
+  --sev-high: #ff9a3c;
+  --sev-critical: #ff6b5e;
+  --sev-critical-glow: 0 0 12px rgba(255, 107, 94, 0.5);
+  --sev-critical-ink: #2a0a07;
+
+  --ar-card-bg: #191b23;
+  --ar-card-nested: #141720;
+  --ar-card-border: #232733;
+  --ar-subtle-border: #2f3440;
+  --ar-selected-bg: #1a2133;
+  --ar-selected-border: #3b5a99;
+  --ar-pill-active-bg: #1d2a45;
+  --ar-muted: #9aa0b0;
+  --ar-body-soft: #b6bccb;
+  --ar-body-text: #cfd3df;
+  --ar-ok-bg: #12301f;
+  --ar-ok-fg: #7fe3a6;
+  --ar-ok-dot: #4ad18a;
+  --ar-live-fg: #8fe0a8;
+  --ar-warn-bg: #3a2c10;
+  --ar-warn-fg: #f2c744;
+  --ar-warn-border: #7a5c1d;
+  --ar-err-bg: #3d1a17;
+  --ar-err-fg: #ff8a7e;
+  --ar-err-border: #7a3a35;
+  --ar-btn-primary-bg: #adc6ff;
+  --ar-btn-primary-fg: #0b1a3a;
+  --ar-src-usgs: #b69cff;
+  --ar-src-usgs-bg: rgba(182, 156, 255, 0.14);
+  --ar-src-gdacs: #f06bb4;
+  --ar-src-gdacs-bg: rgba(240, 107, 180, 0.14);
+  --ar-src-meteo: #56d4e8;
+  --ar-src-meteo-bg: rgba(86, 212, 232, 0.14);
 
   --shadow-panel: 0 8px 24px rgba(0, 0, 0, 0.45);
   --glass-bg: rgba(20, 25, 48, 0.85);
@@ -254,11 +284,41 @@
 }
 
 :root[data-theme="light"] {
-  --sev-low: #16a34a;
-  --sev-moderate: #ca8a04;
-  --sev-high: #ea580c;
-  --sev-critical: #dc2626;
-  --sev-critical-glow: 0 0 10px rgba(220, 38, 38, 0.45);
+  --sev-low: #15803d;
+  --sev-moderate: #a16207;
+  --sev-high: #c2410c;
+  --sev-critical: #b91c1c;
+  --sev-critical-glow: 0 0 10px rgba(185, 28, 28, 0.38);
+  --sev-critical-ink: #ffffff;
+
+  --ar-card-bg: #ffffff;
+  --ar-card-nested: #f5f7fa;
+  --ar-card-border: #dce2ec;
+  --ar-subtle-border: #c4cbd8;
+  --ar-selected-bg: #eef4ff;
+  --ar-selected-border: #2563eb;
+  --ar-pill-active-bg: #dce8ff;
+  --ar-muted: #556078;
+  --ar-body-soft: #3c465c;
+  --ar-body-text: #252e42;
+  --ar-ok-bg: #e7f6ed;
+  --ar-ok-fg: #146338;
+  --ar-ok-dot: #16a34a;
+  --ar-live-fg: #15803d;
+  --ar-warn-bg: #fef4d6;
+  --ar-warn-fg: #854d0e;
+  --ar-warn-border: #d97706;
+  --ar-err-bg: #fee4e2;
+  --ar-err-fg: #991b1b;
+  --ar-err-border: #dc2626;
+  --ar-btn-primary-bg: #1d4ed8;
+  --ar-btn-primary-fg: #ffffff;
+  --ar-src-usgs: #6d28d9;
+  --ar-src-usgs-bg: rgba(109, 40, 217, 0.11);
+  --ar-src-gdacs: #be185d;
+  --ar-src-gdacs-bg: rgba(190, 24, 93, 0.11);
+  --ar-src-meteo: #0e7490;
+  --ar-src-meteo-bg: rgba(14, 116, 144, 0.11);
 
   --shadow-panel: 0 6px 18px rgba(20, 33, 48, 0.12);
   --glass-bg: rgba(255, 255, 255, 0.85);
