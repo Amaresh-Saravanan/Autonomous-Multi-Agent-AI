@@ -4,8 +4,28 @@ import { useState, type FormEvent } from "react";
 import { useAuth } from "@/lib/auth-context";
 import { changePassword } from "@/lib/api";
 
-// Shared by Settings and the forced first-login screen.
-export default function ChangePasswordForm({ onDone }: { onDone?: () => void }) {
+const STRENGTH = [
+  { label: "Too short", color: "#f87171" },
+  { label: "Weak", color: "#f87171" },
+  { label: "Fair", color: "#facc15" },
+  { label: "Good", color: "#a3e635" },
+  { label: "Strong", color: "#4ade80" },
+];
+
+// 0 = under the 10-character minimum; then one point each for length 14+,
+// mixed case, a digit and a symbol (max 4). A hint only; the API decides.
+function strengthOf(pw: string): number {
+  if (pw.length < 10) return 0;
+  let s = 1;
+  if (pw.length >= 14) s++;
+  if (/[a-z]/.test(pw) && /[A-Z]/.test(pw)) s++;
+  if (/\d/.test(pw) && /[^A-Za-z0-9]/.test(pw)) s++;
+  return Math.min(4, s);
+}
+
+// Shared by Settings and the forced first-login screen. Settings passes
+// showStrength for a strength hint under the new password.
+export default function ChangePasswordForm({ onDone, showStrength }: { onDone?: () => void; showStrength?: boolean }) {
   const { token, markPasswordChanged } = useAuth();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
@@ -47,6 +67,22 @@ export default function ChangePasswordForm({ onDone }: { onDone?: () => void }) 
         New password (10+ characters)
         <input required minLength={10} type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} className={input} />
       </label>
+      {showStrength && (
+        <div aria-live="polite">
+          <div className="flex gap-1" aria-hidden>
+            {[0, 1, 2, 3].map((i) => (
+              <span
+                key={i}
+                className="h-1.5 flex-1 rounded-full"
+                style={{ background: next && i < Math.max(1, strengthOf(next)) ? STRENGTH[strengthOf(next)].color : "rgba(255,255,255,0.1)" }}
+              />
+            ))}
+          </div>
+          <p className="mt-1 text-[11px] text-console-on-surface-variant">
+            {next ? STRENGTH[strengthOf(next)].label : "At least 10 characters"}
+          </p>
+        </div>
+      )}
       <label className="flex flex-col gap-1 text-xs text-console-on-surface-variant">
         Confirm new password
         <input required minLength={10} type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className={input} />
