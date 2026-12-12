@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
 import { OperationsDataProvider } from "@/lib/operations-context";
 import Sidebar from "@/components/Sidebar";
@@ -18,20 +18,29 @@ import ConsoleTopbar from "@/components/ConsoleTopbar";
 // /login page instead of an inline overlay, so console routes stay reachable
 // only via a real URL a user can bookmark/share/return to post-login.
 export default function ConsoleLayout({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, sessionExpired } = useAuth();
   const router = useRouter();
+  const pathname = usePathname();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useEffect(() => {
-    if (!user) router.replace("/login");
-  }, [user, router]);
+    if (!user) {
+      const target = sessionExpired
+        ? `/login?expired=1&next=${encodeURIComponent(pathname || "/command")}`
+        : "/login";
+      router.replace(target);
+    }
+  }, [user, sessionExpired, pathname, router]);
 
   if (!user) return null;
   if (user.mustChangePassword) return <ForcePasswordChange />;
 
   return (
     <OperationsDataProvider>
-      <div className="flex h-screen w-screen flex-col overflow-hidden bg-console-surface-container-lowest">
+      <div
+        data-role={user.role}
+        className="flex h-screen w-screen flex-col overflow-hidden bg-console-surface-container-lowest"
+      >
         <ConsoleTopbar onMenuClick={() => setMobileNavOpen((v) => !v)} />
         <div className="flex flex-1 overflow-hidden">
           <Sidebar mobileOpen={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />

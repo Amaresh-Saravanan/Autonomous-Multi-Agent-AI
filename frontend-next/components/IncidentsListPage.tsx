@@ -18,8 +18,8 @@ import { severityClass, type SeverityClass } from "./SeverityBadge";
 
 const GLASS =
   "rounded-2xl border border-[#8ea8ff]/20 bg-[#0c1328]/80 text-[#eef1ff] shadow-[0_12px_40px_rgba(0,0,0,0.35)] backdrop-blur-xl";
-const SEV_HEX: Record<SeverityClass, string> = { critical: "#ef4444", high: "#f97316", low: "#22c55e" };
-const SEV_LABEL: Record<SeverityClass, string> = { critical: "Critical", high: "High", low: "Low" };
+const SEV_HEX: Record<SeverityClass, string> = { critical: "#ef4444", high: "#f97316", medium: "#eab308", low: "#22c55e" };
+const SEV_LABEL: Record<SeverityClass, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const CLOSED = new Set(["RESOLVED", "CLOSED"]);
 
 // Board columns. Dropping a card on a column sets the column's `target`.

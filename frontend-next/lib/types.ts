@@ -1,22 +1,153 @@
 export type RecommendationStatus = "pending" | "approved" | "rejected" | "overridden" | "expired";
 
+export interface EvidenceItem {
+  id: string;
+  label: string;
+  source?: string;
+  observed_at?: string;
+  weight?: number;
+}
+
+export type EvidenceEntry = {
+  id?: string;
+  label: string;
+  source?: string;
+  observed_at?: string;
+  weight?: number;
+};
+
+export interface RecipientItem {
+  id: string;
+  name: string;
+  channel?: string;
+}
+
+export type RecipientEntry = {
+  id?: string;
+  name: string;
+  channel: string;
+};
+
+export interface TrailEntry {
+  id?: string;
+  time: string;
+  label: string;
+  actor?: string;
+  pending?: boolean;
+}
+
 export interface Recommendation {
   rec_id: string;
   incident_id: string;
+  incident_code?: string;
+  source_summary?: string;
   agent_id: string;
   action: string;
+  kind?: string;
+  title?: string;
+  summary?: string;
   rationale: string;
   confidence: number;
   severity: number;
   status: RecommendationStatus;
   created_at: string;
   evidence: string[];
+  evidenceItems?: EvidenceItem[];
+  evidence_items?: EvidenceEntry[];
+  resources_used?: string | string[];
+  alternatives?: string;
+  recipients?: Array<RecipientItem | RecipientEntry>;
+  decided_by?: string | null;
+  decided_at?: string | null;
+  reject_reason?: string | null;
   geo?: { type: "Point"; coordinates: [number, number] } | null;
   details?: Record<string, unknown> & {
     route_line?: [number, number][];
     blocked?: boolean;
   };
   target_agency?: string | null;
+}
+
+export interface RecommendationCounts {
+  pending: number;
+  approved: number;
+  rejected: number;
+}
+
+export type AlertSeverityLevel = "critical" | "high" | "medium" | "low";
+
+export interface AlertChannelSummary {
+  channel: "console" | "email" | "webhook" | string;
+  label: string;
+  status: "ok" | "retrying" | "failed";
+}
+
+export interface AlertDeliveryRow {
+  id: string;
+  recipient: string;
+  channel: string;
+  status: "delivered" | "retrying" | "failed";
+  status_label: string;
+  attempts?: number;
+  max_attempts?: number;
+  status_code?: number | null;
+}
+
+export interface AlertItem {
+  id: string;
+  severity: AlertSeverityLevel;
+  severity_score?: number;
+  hazard: string;
+  title: string;
+  source: string;
+  location?: string;
+  context?: string;
+  created_at: string;
+  created_at_ist?: string;
+  acknowledged_by?: string | null;
+  acknowledged_at?: string | null;
+  target_agency?: string | null;
+  agency_name?: string | null;
+  incident_id: string;
+  incident_code?: string;
+  incident_event_count?: number;
+  recommendation_id?: string | null;
+  recommendation_status?: string | null;
+  channel_summaries: AlertChannelSummary[];
+  deliveries?: AlertDeliveryRow[];
+}
+
+export interface AlertCounts {
+  all: number;
+  critical: number;
+  high: number;
+  unacknowledged: number;
+  delivery_failed: number;
+}
+
+export interface SentAlert {
+  id: string;
+  incident_id: string;
+  level: string;
+  severity: number;
+  recipient: string;
+  message: string;
+  status: string;
+  created_at: string;
+}
+
+export interface ActivityItem {
+  id: string;
+  timestamp: string;
+  text: string;
+  actor?: string;
+}
+
+export interface CommandSummary {
+  hospital_beds: { free: number; total: number };
+  shelter_spaces: { free: number; total: number };
+  response_teams: { ready: number; dispatched: number };
+  ambulances: { available: number; total: number };
 }
 
 // V2: no inline `recommendations` — the socket carries the alert only;
@@ -33,6 +164,7 @@ export interface WsAlertsMessage {
 // carries sub/role/agency_id/exp). `role` is lower-cased for the UI's rank map.
 export interface CurrentUser {
   username: string; // login email
+  name?: string; // display name when supplied by login response
   role: "admin" | "operator" | "viewer";
   agency: string; // agency display name (falls back to id)
   exp: number; // epoch seconds, from the JWT

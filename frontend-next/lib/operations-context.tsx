@@ -12,17 +12,25 @@ import {
 import { useAuth } from "./auth-context";
 import {
   API_BASE,
+  MOCK_MODE,
+  fetchActivity,
+  fetchCommandSummary,
   fetchCitizenReports,
   fetchIncidentState,
   fetchRecommendations,
   fetchResources,
+  fetchSentAlerts,
   fetchSeverityGeojson,
 } from "./api";
+import { INC_1 } from "./mock-fixtures";
 import type {
+  ActivityItem,
   CitizenReport,
+  CommandSummary,
   IncidentState,
   Recommendation,
   ResourcesResponse,
+  SentAlert,
   WsAlertsMessage,
 } from "./types";
 
@@ -32,12 +40,18 @@ import type {
 // instead of each re-implementing the WS connection and polling.
 interface OperationsDataValue {
   resources: ResourcesResponse | null;
+  commandSummary: CommandSummary | null;
   recommendations: Recommendation[];
+  sentAlerts: SentAlert[];
+  activityLog: ActivityItem[];
   severityGeojson: GeoJSON.FeatureCollection | null;
   incidentState: IncidentState | null;
   citizenReports: CitizenReport[];
   wsStatus: string;
+  lastWsEventAt: number;
+  lastWsAlert: WsAlertsMessage | null;
   ingestRecommendations: (recs: Recommendation[]) => void;
+  refreshCommandFeeds: () => Promise<void>;
   onIngested: (incidentId: string) => void;
 }
 
@@ -46,11 +60,16 @@ const OperationsDataContext = createContext<OperationsDataValue | null>(null);
 export function OperationsDataProvider({ children }: { children: ReactNode }) {
   const { token, user, logout } = useAuth();
   const [resources, setResources] = useState<ResourcesResponse | null>(null);
+  const [commandSummary, setCommandSummary] = useState<CommandSummary | null>(null);
   const [recsById, setRecsById] = useState<Map<string, Recommendation>>(new Map());
+  const [sentAlerts, setSentAlerts] = useState<SentAlert[]>([]);
+  const [activityLog, setActivityLog] = useState<ActivityItem[]>([]);
   const [severityGeojson, setSeverityGeojson] = useState<GeoJSON.FeatureCollection | null>(null);
   const [incidentState, setIncidentState] = useState<IncidentState | null>(null);
   const [citizenReports, setCitizenReports] = useState<CitizenReport[]>([]);
-  const [wsStatus, setWsStatus] = useState("connecting…");
+  const [wsStatus, setWsStatus] = useState(MOCK_MODE ? "demo" : "connecting…");
+  const [lastWsEventAt, setLastWsEventAt] = useState<number>(() => Date.now());
+  const [lastWsAlert, setLastWsAlert] = useState<WsAlertsMessage | null>(null);
   const currentIncidentRef = useRef<string | null>(null);
 
   const ingestRecommendations = useCallback((recs: Recommendation[]) => {
@@ -69,6 +88,14 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
     const recs = await fetchRecommendations(token);
     ingestRecommendations(recs);
   }, [token, ingestRecommendations]);
+
+  const refreshCommandFeeds = useCallback(async () => {
+    await Promise.allSettled([
+      fetchCommandSummary(token).then(setCommandSummary),
+      fetchSentAlerts(token).then(setSentAlerts),
+      fetchActivity(token, 50).then(setActivityLog),
+    ]);
+  }, [token]);
 
   const refreshSeverity = useCallback(
     async (incidentId: string) => {
@@ -101,7 +128,16 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
     // below only pushes *new* ones, so without this a mid-incident refresh
     // shows an empty panel until the next live event arrives.
     fetchRecommendations(token).then(ingestRecommendations).catch(console.error);
+    refreshCommandFeeds().catch(console.error);
     refreshCitizenReports().catch(console.error);
+    // Demo mode: one static load from fixtures, focused on the main demo
+    // incident. No WebSocket, no polling, nothing simulated.
+    if (MOCK_MODE) {
+      currentIncidentRef.current = INC_1;
+      fetchSeverityGeojson(token, INC_1).then(setSeverityGeojson).catch(console.error);
+      fetchIncidentState(token, INC_1).then(setIncidentState).catch(console.error);
+      return;
+    }
     const citizenPoll = setInterval(() => {
       refreshCitizenReports().catch(console.error);
     }, 15000);
@@ -136,9 +172,12 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
           return; // ignore malformed frames rather than killing the socket handler
         }
         currentIncidentRef.current = msg.incident_id;
+        setLastWsAlert(msg);
+        setLastWsEventAt(Date.now());
         // One failing refresh must not block the others.
         void Promise.allSettled([
           refreshRecommendations(),
+          refreshCommandFeeds(),
           refreshSeverity(msg.incident_id),
           refreshIncidentState(msg.incident_id),
           refreshCitizenReports(),
@@ -156,7 +195,9 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
     user,
     token,
     logout,
+    ingestRecommendations,
     refreshRecommendations,
+    refreshCommandFeeds,
     refreshSeverity,
     refreshIncidentState,
     refreshCitizenReports,
@@ -171,18 +212,25 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
       refreshSeverity(incidentId);
       refreshIncidentState(incidentId);
       refreshCitizenReports();
+      refreshCommandFeeds();
     },
-    [refreshSeverity, refreshIncidentState, refreshCitizenReports]
+    [refreshSeverity, refreshIncidentState, refreshCitizenReports, refreshCommandFeeds]
   );
 
   const value: OperationsDataValue = {
     resources,
+    commandSummary,
     recommendations: [...recsById.values()],
+    sentAlerts,
+    activityLog,
     severityGeojson,
     incidentState,
     citizenReports,
     wsStatus,
+    lastWsEventAt,
+    lastWsAlert,
     ingestRecommendations,
+    refreshCommandFeeds,
     onIngested,
   };
 

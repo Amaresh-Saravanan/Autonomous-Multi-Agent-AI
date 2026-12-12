@@ -1,6 +1,5 @@
-﻿"use client";
+"use client";
 
-import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -18,13 +17,10 @@ import {
   FileText,
   KeyRound,
   SlidersHorizontal,
-  ChevronsLeft,
-  ChevronsRight,
   ShieldCheck,
   type LucideIcon,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { useOperationsData } from "@/lib/operations-context";
 import type { CurrentUser } from "@/lib/types";
 
 const ROLE_RANK: Record<CurrentUser["role"], number> = { viewer: 0, operator: 1, admin: 2 };
@@ -39,10 +35,6 @@ interface NavItem {
   group: NavGroup;
 }
 
-// Route visibility per UX_DESIGN.md §3.4's role table.
-// Visual language: docs/design/stitch_eoc_command_console/kinetic_command (Kinetic
-// Command design system). One icon family (lucide-react, already a
-// dependency) at a single 1.75 stroke so every glyph has the same weight.
 const NAV_ITEMS: NavItem[] = [
   { href: "/command", label: "Command", minRole: "viewer", icon: LayoutDashboard, group: "Operations" },
   { href: "/map", label: "Map", minRole: "viewer", icon: Map, group: "Operations" },
@@ -62,10 +54,6 @@ const NAV_ITEMS: NavItem[] = [
 
 const GROUPS: NavGroup[] = ["Operations", "Resources", "System"];
 
-// mobileOpen/onClose (tracker 3.11.8): below the md breakpoint the sidebar
-// becomes a fixed overlay drawer instead of taking up permanent flex-row
-// space, toggled from ConsoleTopbar's hamburger button. Desktop behavior
-// (collapse toggle, static flex-row placement) is unchanged at md:+.
 export default function Sidebar({
   mobileOpen = false,
   onClose,
@@ -74,13 +62,10 @@ export default function Sidebar({
   onClose?: () => void;
 }) {
   const { user } = useAuth();
-  const { recommendations } = useOperationsData();
   const pathname = usePathname();
-  const [collapsed, setCollapsed] = useState(false);
   if (!user) return null;
 
   const visible = NAV_ITEMS.filter((item) => ROLE_RANK[user.role] >= ROLE_RANK[item.minRole]);
-  const pendingRecs = recommendations.filter((r) => r.status === "pending").length;
 
   return (
     <>
@@ -92,77 +77,76 @@ export default function Sidebar({
         />
       )}
       <nav
-        aria-label="Primary"
-        className={`fixed inset-y-0 left-0 z-40 flex shrink-0 flex-col border-r border-console-outline-variant/20 bg-console-surface/95 backdrop-blur-xl transition-transform duration-200 md:static md:z-auto md:translate-x-0 md:bg-console-surface/60 md:transition-[width] ${
+        aria-label="Main"
+        className={`fixed inset-y-0 left-0 z-40 flex w-[232px] shrink-0 flex-col border-r border-[var(--cmd-border)] bg-[var(--cmd-surface)] transition-transform duration-200 md:static md:z-20 md:w-16 md:translate-x-0 ${
           mobileOpen ? "translate-x-0" : "-translate-x-full"
-        } ${collapsed ? "md:w-16" : "w-[232px]"}`}
+        }`}
       >
-        <div className="flex items-center gap-console-md border-b border-console-outline-variant/20 p-console-md">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[9px] border border-console-outline-variant/40 bg-console-surface-container">
-            <ShieldCheck className="h-[18px] w-[18px] text-console-primary" strokeWidth={1.75} />
+        <div className="flex items-center gap-3 border-b border-[var(--cmd-border)] p-3 md:hidden">
+          <div
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-[var(--cmd-border-strong)] bg-[var(--cmd-surface-elevated)]"
+            style={{ color: "var(--acc)" }}
+          >
+            <ShieldCheck className="h-[18px] w-[18px]" strokeWidth={1.75} />
           </div>
-          {!collapsed && (
-            <div className="overflow-hidden">
-              <h2 className="truncate font-console-body-compact text-console-body-compact font-semibold text-console-on-surface">
-                Command Console
-              </h2>
-              <p className="truncate font-console-body-sm text-console-body-sm text-console-on-surface-variant">
-                Active Ops
-              </p>
-            </div>
-          )}
+          <div className="overflow-hidden">
+            <h2 className="truncate text-[13px] font-semibold text-console-on-surface">
+              Command Console
+            </h2>
+            <p className="truncate text-[12px] text-console-on-surface-variant">
+              Active Ops
+            </p>
+          </div>
         </div>
 
-        <div className="flex flex-1 flex-col overflow-y-auto px-console-sm py-console-sm">
+        <div className="flex flex-1 flex-col overflow-y-auto px-2 py-3 md:items-center md:px-0 md:pt-3.5">
           {GROUPS.map((group, gi) => {
             const items = visible.filter((item) => item.group === group);
             if (items.length === 0) return null;
             return (
-              <div key={group} className="flex flex-col gap-0.5">
-                {collapsed ? (
-                  gi > 0 && <div className="mx-console-sm my-console-sm h-px bg-console-outline-variant/30" />
-                ) : (
-                  <div
-                    className={`px-console-md pb-1.5 font-console-label-caps text-[10px] font-semibold uppercase tracking-[0.12em] text-console-outline ${
-                      gi > 0 ? "pt-console-lg" : "pt-console-sm"
-                    }`}
-                  >
-                    {group}
-                  </div>
+              <div key={group} className="flex flex-col gap-1 md:items-center">
+                {gi > 0 && (
+                  <div className="my-2 h-px w-full bg-[var(--cmd-border)] md:w-7" aria-hidden="true" />
                 )}
+                <div className="px-3 pt-2 pb-1 font-console-label-caps text-[10px] font-semibold uppercase tracking-[0.12em] text-console-outline md:hidden">
+                  {group}
+                </div>
                 {items.map((item) => {
                   const active = pathname === item.href || pathname.startsWith(item.href + "/");
                   const Icon = item.icon;
-                  const badge = item.href === "/recommendations" && pendingRecs > 0 ? pendingRecs : 0;
                   return (
                     <Link
                       key={item.href}
                       href={item.href}
                       onClick={onClose}
-                      title={collapsed ? item.label : undefined}
+                      title={item.label}
+                      aria-label={item.label}
                       aria-current={active ? "page" : undefined}
-                      className={`flex h-9 items-center gap-console-md rounded-lg px-console-md transition-colors duration-150 ${
+                      className={`group relative flex h-11 items-center gap-3 rounded-[10px] px-3 transition-colors md:w-11 md:justify-center md:px-0 ${
                         active
-                          ? "bg-console-primary/[0.12] text-console-on-surface shadow-[inset_2px_0_0_var(--color-console-primary)]"
-                          : "text-console-on-surface-variant hover:bg-console-on-surface/[0.04] hover:text-console-on-surface"
+                          ? ""
+                          : "text-console-on-surface-variant hover:bg-console-surface-container hover:text-console-on-surface"
                       }`}
+                      style={
+                        active
+                          ? {
+                              background: "color-mix(in srgb, var(--acc) 18%, transparent)",
+                              color: "var(--acc)",
+                              boxShadow: "inset 3px 0 0 var(--acc)",
+                            }
+                          : undefined
+                      }
                     >
-                      <Icon
-                        className={`h-[18px] w-[18px] shrink-0 ${active ? "text-console-primary" : ""}`}
-                        strokeWidth={1.75}
-                      />
-                      {!collapsed && (
-                        <>
-                          <span className="flex-1 truncate font-console-body-compact text-console-body-compact font-medium">
-                            {item.label}
-                          </span>
-                          {badge > 0 && (
-                            <span className="rounded-full bg-console-primary/[0.16] px-1.5 font-console-data-tabular text-[11px] font-semibold text-console-primary">
-                              {badge}
-                            </span>
-                          )}
-                        </>
-                      )}
+                      <Icon className="h-[20px] w-[20px] shrink-0" strokeWidth={1.8} />
+                      <span className="truncate text-[13px] font-medium md:hidden">
+                        {item.label}
+                      </span>
+                      <span
+                        role="tooltip"
+                        className="pointer-events-none absolute left-[calc(100%+10px)] z-50 hidden rounded-md border border-[var(--cmd-border-strong)] bg-[var(--cmd-surface)] px-2.5 py-1 text-[12px] font-medium whitespace-nowrap text-console-on-surface opacity-0 shadow-lg transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100 md:block"
+                      >
+                        {item.label}
+                      </span>
                     </Link>
                   );
                 })}
@@ -170,19 +154,6 @@ export default function Sidebar({
             );
           })}
         </div>
-
-        <button
-          onClick={() => setCollapsed((v) => !v)}
-          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
-          className="hidden items-center justify-center gap-console-sm border-t border-console-outline-variant/20 p-console-md text-console-on-surface-variant transition-colors hover:bg-console-surface-container/40 hover:text-console-on-surface md:flex"
-        >
-          {collapsed ? (
-            <ChevronsRight className="h-4 w-4" strokeWidth={1.75} />
-          ) : (
-            <ChevronsLeft className="h-4 w-4" strokeWidth={1.75} />
-          )}
-          {!collapsed && <span className="font-console-body-sm text-console-body-sm">Collapse</span>}
-        </button>
       </nav>
     </>
   );

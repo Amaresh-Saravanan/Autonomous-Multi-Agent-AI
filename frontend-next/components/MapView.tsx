@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Map as MaplibreMap,
   Marker,
@@ -39,9 +39,13 @@ const RESOURCE_COLORS: Record<ResourceCategory, string> = {
 // Hex values mirror the --sev-* tokens (CSS vars can't be used in maplibre
 // paint, and these are plain DOM nodes built outside React).
 // ---------------------------------------------------------------------------
-const SEV_HEX = { critical: "#EF4444", high: "#F97316", moderate: "#EAB308", low: "#22C55E" };
-const MARKER_GAP = "#0B0E14"; // ground colour used for the ring that separates a marker from the map
+const SEV_HEX = { critical: "#ff6b5e", high: "#ff9a3c", moderate: "#f2c744", low: "#4ad18a" };
 const PRIMARY_HEX = "#adc6ff"; // --color-console-primary (dark)
+
+function currentThemeIsLight(): boolean {
+  if (typeof document === "undefined") return false;
+  return document.documentElement.getAttribute("data-theme") === "light";
+}
 
 function wrapMarker(inner: HTMLElement): HTMLElement {
   const host = document.createElement("div");
@@ -49,30 +53,35 @@ function wrapMarker(inner: HTMLElement): HTMLElement {
   return host;
 }
 
-function severityMarkerEl(sev: number): HTMLElement {
-  const dot = document.createElement("div");
-  dot.style.borderRadius = "50%";
-  dot.style.boxSizing = "border-box";
-  let size = 10;
+function severityMarkerEl(sev: number, selected = false): HTMLElement {
+  const isLight = currentThemeIsLight();
+  const bg = isLight ? "#ffffff" : "#1a1314";
+  let color = SEV_HEX.low;
+  let glyph = `<circle cx="12" cy="12" r="5" fill="${color}" />`;
+  let size = 24;
+
   if (sev >= 0.85) {
-    size = 16;
-    dot.style.background = SEV_HEX.critical;
-    dot.style.border = `2.5px solid ${MARKER_GAP}`;
-    dot.style.boxShadow = `0 0 0 6px ${SEV_HEX.critical}40`;
+    color = isLight ? "#b91c1c" : SEV_HEX.critical;
+    size = selected ? 34 : 30;
+    glyph = `<path d="M12 5l7 13H5z" fill="${color}" />`;
   } else if (sev >= 0.5) {
-    size = 14;
-    dot.style.background = SEV_HEX.high;
-    dot.style.border = `2.5px solid ${MARKER_GAP}`;
-  } else if (sev >= 0.3) {
-    size = 14;
-    dot.style.background = MARKER_GAP;
-    dot.style.border = `3px solid ${SEV_HEX.moderate}`;
+    color = isLight ? "#c2410c" : SEV_HEX.high;
+    size = selected ? 30 : 26;
+    glyph = `<path d="M12 5l6 7h-3.5v6h-5v-6H6z" fill="${color}" />`;
+  } else if (sev >= 0.25) {
+    color = isLight ? "#946200" : SEV_HEX.moderate;
+    size = selected ? 28 : 24;
+    glyph = `<path d="M12 5l7 7-7 7-7-7z" fill="${color}" />`;
   } else {
-    dot.style.background = SEV_HEX.low;
-    dot.style.border = `2px solid ${MARKER_GAP}`;
+    color = isLight ? "#15803d" : SEV_HEX.low;
+    size = selected ? 26 : 22;
+    glyph = `<circle cx="12" cy="12" r="5" fill="${color}" />`;
   }
-  dot.style.width = dot.style.height = `${size}px`;
-  return wrapMarker(dot);
+
+  const badge = document.createElement("div");
+  badge.style.cssText = `width:${size}px;height:${size}px;box-sizing:border-box;border-radius:9999px;background:${bg};border:2.5px solid ${color};display:flex;align-items:center;justify-content:center;box-shadow:${selected ? `0 0 0 6px ${color}40` : `0 0 0 3px ${color}24`};`;
+  badge.innerHTML = `<svg width="${Math.round(size * 0.56)}" height="${Math.round(size * 0.56)}" viewBox="0 0 24 24" aria-hidden="true">${glyph}</svg>`;
+  return wrapMarker(badge);
 }
 
 // Incident pins take their severity colour when GET /incidents sends one
@@ -81,10 +90,11 @@ function severityMarkerEl(sev: number): HTMLElement {
 // dashed halo.
 function incidentMarkerEl(selected: boolean, sev?: number): HTMLElement {
   const dot = document.createElement("div");
+  const gap = currentThemeIsLight() ? "#ffffff" : "#0B0E14";
   const sevColor =
     sev == null ? "#8c909f" : sev >= 0.85 ? SEV_HEX.critical : sev >= 0.5 ? SEV_HEX.high : SEV_HEX.low;
   const color = selected ? PRIMARY_HEX : sevColor;
-  dot.style.cssText = `width:14px;height:14px;box-sizing:border-box;border-radius:50%;border:3px solid ${color};background:${selected || sev != null ? color : MARKER_GAP};`;
+  dot.style.cssText = `width:14px;height:14px;box-sizing:border-box;border-radius:50%;border:3px solid ${color};background:${selected || sev != null ? color : gap};`;
   if (!selected && sev != null && sev >= 0.85) dot.style.boxShadow = `0 0 0 6px ${SEV_HEX.critical}40`;
   if (selected) {
     dot.style.outline = `1.5px dashed ${PRIMARY_HEX}`;
@@ -102,8 +112,9 @@ const RESOURCE_GLYPH: Record<ResourceCategory, string> = {
 
 function resourceMarkerEl(category: ResourceCategory, color: string): HTMLElement {
   const box = document.createElement("div");
-  box.style.cssText = `width:20px;height:20px;box-sizing:border-box;border-radius:5px;background:#151B27;border:1.5px solid ${color};display:flex;align-items:center;justify-content:center;`;
-  box.innerHTML = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${RESOURCE_GLYPH[category]}"/></svg>`;
+  const bg = currentThemeIsLight() ? "#ffffff" : "#151B27";
+  box.style.cssText = `width:24px;height:24px;box-sizing:border-box;border-radius:6px;background:${bg};border:1.8px solid ${color};display:flex;align-items:center;justify-content:center;`;
+  box.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${RESOURCE_GLYPH[category]}"/></svg>`;
   return wrapMarker(box);
 }
 
@@ -113,40 +124,46 @@ interface MapViewProps {
   recommendations: Recommendation[];
   severityGeojson: GeoJSON.FeatureCollection | null;
   layersVisible: { severity: boolean; routes: boolean; resources: boolean };
-  // Optional: incident pins (tracker 3.11.5 /map). Dashboard's /command usage
-  // omits these and behaves exactly as before.
+  // Optional: incident pins (tracker 3.11.5 /map) and recommendation selection (/command).
   incidents?: IncidentSummary[];
   selectedIncidentId?: string | null;
   onSelectIncident?: (incidentId: string) => void;
+  selectedRecommendationId?: string | null;
+  onSelectRecommendation?: (recId: string) => void;
   // Optional: hands the map instance to the page once its style has loaded,
   // for page-level tools (measure, snapshot, replay). /command omits it.
   onReady?: (map: MaplibreMap) => void;
 }
 
-// Deepens CARTO Dark Matter's default blacks/grays to match this dashboard's
-// own token palette instead of the stock basemap colors: near-black land, a
-// blue-tinted water body, low-contrast roads and labels so incident markers
-// are the brightest thing on the map.
-function tuneBasemapPalette(map: MaplibreMap) {
+// Tunes CARTO's basemap colors to match our dark or light command theme
+// without reloading the MapLibre instance or losing data layers.
+function tuneBasemapPalette(map: MaplibreMap, isLight: boolean) {
   const style = map.getStyle();
+  if (!style?.layers) return;
+  const bg = isLight ? "#f1f5f9" : "#0F131B";
+  const water = isLight ? "#cde2f7" : "#0A1626";
+  const land = isLight ? "#e6ecf3" : "#111620";
+  const road = isLight ? "#cbd5e1" : "#232B3D";
+  const text = isLight ? "#475569" : "#5B6682";
+
   style.layers.forEach((layer) => {
     try {
       if (layer.type === "background") {
-        map.setPaintProperty(layer.id, "background-color", "#0F131B");
+        map.setPaintProperty(layer.id, "background-color", bg);
       } else if (layer.type === "fill" && layer.id === "water") {
-        map.setPaintProperty(layer.id, "fill-color", "#0A1626");
+        map.setPaintProperty(layer.id, "fill-color", water);
       } else if (
         layer.type === "fill" &&
         (layer.id.includes("landuse") ||
           layer.id.includes("landcover") ||
           layer.id.includes("park"))
       ) {
-        map.setPaintProperty(layer.id, "fill-color", "#111620");
+        map.setPaintProperty(layer.id, "fill-color", land);
       } else if (layer.type === "line" && layer.id.includes("road")) {
-        map.setPaintProperty(layer.id, "line-color", "#232B3D");
+        map.setPaintProperty(layer.id, "line-color", road);
       } else if (layer.type === "symbol") {
-        map.setPaintProperty(layer.id, "text-color", "#5B6682");
-        map.setPaintProperty(layer.id, "text-halo-color", "#0F131B");
+        map.setPaintProperty(layer.id, "text-color", text);
+        map.setPaintProperty(layer.id, "text-halo-color", bg);
       }
     } catch {
       // not every layer accepts the paint prop we tried
@@ -167,11 +184,17 @@ export default function MapView({
   incidents,
   selectedIncidentId,
   onSelectIncident,
+  selectedRecommendationId,
+  onSelectRecommendation,
   onReady,
 }: MapViewProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MaplibreMap | null>(null);
   const loadedRef = useRef(false);
+  const [mapLoaded, setMapLoaded] = useState(false);
+  const [themeKey, setThemeKey] = useState<"dark" | "light">(() =>
+    currentThemeIsLight() ? "light" : "dark"
+  );
   const resourceMarkersRef = useRef<Marker[]>([]);
   const incidentMarkersRef = useRef<Marker[]>([]);
   const recMarkersRef = useRef<Map<string, Marker>>(new Map());
@@ -185,14 +208,14 @@ export default function MapView({
     const map = new MaplibreMap({
       container: containerRef.current,
       style: process.env.NEXT_PUBLIC_MAP_STYLE_URL || DEFAULT_MAP_STYLE,
-      center: [80.2707, 13.0827],
-      zoom: 10,
+      center: [80.295, 13.048],
+      zoom: 11.4,
       pitch: 0,
     });
     mapRef.current = map;
 
     map.on("load", () => {
-      tuneBasemapPalette(map);
+      tuneBasemapPalette(map, currentThemeIsLight());
       map.addSource("severity", {
         type: "geojson",
         data: { type: "FeatureCollection", features: [] },
@@ -227,18 +250,32 @@ export default function MapView({
         type: "line",
         source: "routes",
         paint: {
-          "line-color": ["case", ["get", "blocked"], "#EF4444", "#22C55E"],
+          "line-color": ["case", ["get", "blocked"], "#ff6b5e", "#6fb6ff"],
           "line-width": 3,
+          "line-dasharray": [2, 1.5],
         },
       });
       loadedRef.current = true;
+      setMapLoaded(true);
       onReadyRef.current?.(map);
     });
 
+    const observer = new MutationObserver(() => {
+      const nextLight = currentThemeIsLight();
+      setThemeKey(nextLight ? "light" : "dark");
+      if (loadedRef.current) tuneBasemapPalette(map, nextLight);
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-theme"],
+    });
+
     return () => {
+      observer.disconnect();
       map.remove();
       mapRef.current = null;
       loadedRef.current = false;
+      setMapLoaded(false);
     };
   }, []);
 
@@ -263,7 +300,7 @@ export default function MapView({
         }
       );
     });
-  }, [resources]);
+  }, [resources, themeKey]);
 
   // Incident pins (tracker 3.11.5 /map) — plots every known incident from
   // GET /incidents, not just ones with a live recommendation this session.
@@ -289,7 +326,7 @@ export default function MapView({
       marker.getElement().addEventListener("click", () => onSelectIncident?.(inc.incident_id));
       incidentMarkersRef.current.push(marker);
     });
-  }, [incidents, selectedIncidentId, onSelectIncident]);
+  }, [incidents, selectedIncidentId, onSelectIncident, themeKey]);
 
   // Resource marker visibility toggle
   useEffect(() => {
@@ -307,7 +344,7 @@ export default function MapView({
       "visibility",
       layersVisible.severity ? "visible" : "none"
     );
-  }, [layersVisible.severity]);
+  }, [layersVisible.severity, mapLoaded]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -315,7 +352,7 @@ export default function MapView({
     (map.getSource("severity") as GeoJSONSource).setData(
       severityGeojson
     );
-  }, [severityGeojson]);
+  }, [severityGeojson, mapLoaded]);
 
   // Routes layer visibility + data (derived from AG-6 recommendations)
   useEffect(() => {
@@ -326,7 +363,7 @@ export default function MapView({
       "visibility",
       layersVisible.routes ? "visible" : "none"
     );
-  }, [layersVisible.routes]);
+  }, [layersVisible.routes, mapLoaded]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -354,27 +391,34 @@ export default function MapView({
       type: "FeatureCollection",
       features,
     });
-  }, [recommendations]);
+  }, [recommendations, mapLoaded]);
 
   // Recommendation pins (new incident locations)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !loadedRef.current) return;
+    if (!map) return;
+    recMarkersRef.current.forEach((m) => m.remove());
+    recMarkersRef.current.clear();
     recommendations.forEach((rec) => {
-      if (
-        recMarkersRef.current.has(rec.rec_id) ||
-        !rec.geo?.coordinates ||
-        rec.geo.coordinates.length !== 2
-      ) {
-        return;
-      }
-      const marker = new Marker({ element: severityMarkerEl(rec.severity) })
+      if (!rec.geo?.coordinates || rec.geo.coordinates.length !== 2) return;
+      const isSelected = rec.rec_id === selectedRecommendationId;
+      const marker = new Marker({
+        element: severityMarkerEl(rec.severity, isSelected),
+      })
         .setLngLat(rec.geo.coordinates)
-        .setPopup(new Popup({ offset: 14 }).setText(rec.rationale))
+        .setPopup(
+          new Popup({ offset: 16 }).setText(
+            `${rec.title ?? rec.action} (${rec.severity.toFixed(2)})`
+          )
+        )
         .addTo(map);
+      marker.getElement().style.cursor = "pointer";
+      marker.getElement().addEventListener("click", () => {
+        onSelectRecommendation?.(rec.rec_id);
+      });
       recMarkersRef.current.set(rec.rec_id, marker);
     });
-  }, [recommendations]);
+  }, [recommendations, selectedRecommendationId, onSelectRecommendation, themeKey, mapLoaded]);
 
   const hasIncidents =
     (incidents ?? []).some((inc) => inc.lat != null && inc.lon != null) ||
@@ -385,7 +429,10 @@ export default function MapView({
       {/* MapLibre sets this element's inline `position` to "relative" itself,
           overriding a Tailwind `absolute` class, so it is sized with
           h-full/w-full; the parent must have a definite height. */}
-      <div ref={containerRef} className="absolute inset-0 h-full w-full" />
+      <div
+        ref={containerRef}
+        className="absolute inset-0 h-full w-full bg-console-surface-container-low"
+      />
       {!hasIncidents && (
         <div
           role="status"

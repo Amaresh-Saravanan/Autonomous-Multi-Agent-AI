@@ -42,8 +42,8 @@ import MapView from "./MapView";
 const GLASS =
   "rounded-2xl border border-[#8ea8ff]/20 bg-[#0c1328]/80 text-[#eef1ff] shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl";
 const CAPS = "text-[10px] font-semibold uppercase tracking-[0.12em] text-[#6f7ba3]";
-const SEV_HEX: Record<SeverityClass, string> = { critical: "#ef4444", high: "#f97316", low: "#22c55e" };
-const SEV_LABEL: Record<SeverityClass, string> = { critical: "Critical", high: "High", low: "Low" };
+const SEV_HEX: Record<SeverityClass, string> = { critical: "#ef4444", high: "#f97316", medium: "#eab308", low: "#22c55e" };
+const SEV_LABEL: Record<SeverityClass, string> = { critical: "Critical", high: "High", medium: "Medium", low: "Low" };
 const STEPS: { status: IncidentStatus; label: string; covers: string[] }[] = [
   { status: "DETECTED", label: "Detected", covers: ["DETECTED"] },
   { status: "ASSESSING", label: "Assessing", covers: ["ASSESSING"] },
