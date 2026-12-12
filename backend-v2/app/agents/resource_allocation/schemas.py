@@ -9,6 +9,7 @@ class AllocationPlan(BaseModel):
     shelter: dict | None = None
     needed: dict[str, float]
     shortfalls: dict[str, float]
+    alternatives: list[dict] = []
 
 
 class AllocationStrategy(Protocol):

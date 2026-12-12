@@ -33,12 +33,17 @@ class IngestionService:
         self.blackboard = blackboard
         self.incidents = IncidentService(db)
 
-    def ingest(self, source_type: str, data) -> Event:
+    def ingest(self, source_type: str, data, *, origin: str | None = None) -> Event:
+        """`origin` says where the event came from (a poller name such as
+        "usgs"); API submissions are "device" or "citizen". It is stored in the
+        payload so the console can name the source honestly."""
         if source_type == "citizen":
             return self._ingest_citizen(data)
-        return self._ingest_sensor(source_type, data)
+        return self._ingest_sensor(source_type, data, origin=origin or "device")
 
-    def _ingest_sensor(self, source_type: str, data: IoTEvent | WeatherEvent | SatelliteEvent) -> Event:
+    def _ingest_sensor(
+        self, source_type: str, data: IoTEvent | WeatherEvent | SatelliteEvent, *, origin: str = "device"
+    ) -> Event:
         normalized = NORMALIZERS[source_type](data)
         received_at = datetime.now(timezone.utc)
 
@@ -52,7 +57,7 @@ class IngestionService:
         event = Event(
             incident_id=incident.id,
             source_type=normalized["source_type"],
-            payload=normalized["payload"],
+            payload={**normalized["payload"], "origin": origin, "confidence": normalized.get("confidence", 1.0)},
             location_state=normalized["location_state"],
             latitude=normalized["latitude"],
             longitude=normalized["longitude"],
@@ -84,7 +89,8 @@ class IngestionService:
         event = Event(
             incident_id=incident.id,
             source_type="citizen",
-            payload={**normalized["payload"], "flagged_for_review": flagged},
+            payload={**normalized["payload"], "flagged_for_review": flagged, "origin": "citizen",
+                     "confidence": confidence},
             location_state=normalized["location_state"],
             latitude=normalized["latitude"],
             longitude=normalized["longitude"],

@@ -211,6 +211,26 @@ export interface IncidentSummary {
   count: number;
   state: string | null;
   district: string | null;
+  // GET /incidents sends both; older mock fixtures don't, so they're optional.
+  severity?: number;
+  status?: string; // DETECTED | ASSESSING | ACTIVE | CONTAINED | RESOLVED | CLOSED
+}
+
+// GET /incidents/timeline (map replay bar + weather card).
+export interface TimelineEvent {
+  id: string;
+  incident_id: string | null;
+  source_type: string;
+  received_at: string;
+  latitude: number | null;
+  longitude: number | null;
+  weather?: {
+    location?: string;
+    temp_c?: number;
+    humidity_pct?: number;
+    wind_speed_kmh?: number;
+    alert?: string;
+  };
 }
 
 // GET /metrics (tracker 3.8, operator+).

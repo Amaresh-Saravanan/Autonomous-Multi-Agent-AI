@@ -3,12 +3,22 @@
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.errors import NotFoundError
 from app.incidents.clustering import find_cluster_candidate
 from app.models.incident import Incident, IncidentStatusEnum, LocationStateEnum
+
+FIRST_INCIDENT_NUMBER = 1001
+
+
+def incident_code(incident: Incident) -> str:
+    """Display code such as "INC-1042"; falls back to a short id for rows
+    created before numbering existed and not yet backfilled."""
+    return f"INC-{incident.number}" if incident.number else f"INC-{str(incident.id)[:8].upper()}"
+
 
 OPEN_STATUSES = (
     IncidentStatusEnum.DETECTED,
@@ -28,15 +38,23 @@ class IncidentService:
     def create(
         self, *, latitude: float | None, longitude: float | None, location_state: LocationStateEnum
     ) -> Incident:
-        incident = Incident(
-            status=IncidentStatusEnum.DETECTED,
-            location_state=location_state,
-            latitude=latitude,
-            longitude=longitude,
-        )
-        self.db.add(incident)
-        self.db.commit()
-        return incident
+        # Next INC number = max + 1. Two creators racing for the same number
+        # hit the unique constraint; the loser retries with the next one.
+        for _ in range(5):
+            incident = Incident(
+                status=IncidentStatusEnum.DETECTED,
+                location_state=location_state,
+                latitude=latitude,
+                longitude=longitude,
+                number=(self.db.scalar(select(func.max(Incident.number))) or FIRST_INCIDENT_NUMBER - 1) + 1,
+            )
+            self.db.add(incident)
+            try:
+                self.db.commit()
+                return incident
+            except IntegrityError:
+                self.db.rollback()
+        raise RuntimeError("could not allocate an incident number")
 
     def associate_event(
         self,

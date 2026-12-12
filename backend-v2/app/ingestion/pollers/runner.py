@@ -22,6 +22,8 @@ from app.ingestion.pollers.dedup import DedupStore
 from app.ingestion.pollers.results import PollResult
 from app.ingestion.pollers.status import StatusStore
 from app.ingestion.service import IngestionService
+from app.models.audit import ActorTypeEnum
+from app.services.audit_service import record as audit_record
 from app.orchestration.state import BlackboardService, get_blackboard_service
 
 logger = logging.getLogger("app.pollers")
@@ -62,7 +64,7 @@ class PollerRunner:
         try:
             with self.session_factory() as db:
                 def ingest(source_type: str, schema_obj):
-                    return IngestionService(db, self.queue, self.blackboard).ingest(source_type, schema_obj)
+                    return IngestionService(db, self.queue, self.blackboard).ingest(source_type, schema_obj, origin=source)
 
                 if source == "open_meteo":
                     result = open_meteo.poll(points=self.points, client=self.http_client, ingest=ingest, dedup=self.dedup)
@@ -81,13 +83,43 @@ class PollerRunner:
         except Exception as exc:  # noqa: BLE001 - this boundary is intentional
             logger.exception("poller %s failed", source)
             self.status.record_failure(source, error=str(exc), run_at=run_at)
-            return PollResult(fetched=0, ingested=0, skipped_duplicate=0, error=str(exc))
+            failed = PollResult(fetched=0, ingested=0, skipped_duplicate=0, error=str(exc))
+            self._record_run(source, run_at, failed)
+            return failed
 
         if result.error:
             self.status.record_failure(source, error=result.error, run_at=run_at)
         else:
             self.status.record_success(source, count=result.ingested, run_at=run_at)
+        self._record_run(source, run_at, result)
+        self._audit(source, result)
         return result
+
+    def _record_run(self, source: str, run_at: datetime, result: PollResult) -> None:
+        self.status.record_run(
+            source,
+            run_at=run_at,
+            fetched=result.fetched,
+            ingested=result.ingested,
+            skipped_duplicate=result.skipped_duplicate,
+            error=result.error,
+        )
+
+    def _audit(self, source: str, result: PollResult) -> None:
+        """Audit runs that changed something or failed (feeds the activity
+        log). Quiet runs with nothing new are skipped to keep the log lean.
+        Never raises: auditing must not break polling."""
+        if not result.ingested and not result.error:
+            return
+        try:
+            with self.session_factory() as db:
+                audit_record(
+                    db, actor_type=ActorTypeEnum.SYSTEM, actor_id=f"poller:{source}", action="poller_run",
+                    metadata={"source": source, "fetched": result.fetched, "ingested": result.ingested,
+                              "skipped_duplicate": result.skipped_duplicate, "error": bool(result.error)},
+                )
+        except Exception:  # noqa: BLE001
+            logger.exception("poller %s audit failed", source)
 
     def run_all(self) -> dict[str, PollResult]:
         return {source: self.run_once(source) for source in SOURCES}

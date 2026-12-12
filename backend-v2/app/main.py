@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api.access import router as access_router
 from app.api.alerts import router as alerts_router
 from app.api.audit import router as audit_router
+from app.api.command import router as command_router
 from app.api.auth import router as auth_router
 from app.api.citizen import router as citizen_router
 from app.api.health import router as health_router
@@ -25,6 +26,7 @@ from app.ingestion.pollers.runner import start_poller_thread
 from app.observability.logging import configure_logging
 from app.observability.metrics import API_REQUEST_LATENCY
 from app.orchestration.graph import start_worker_thread
+from app.services.alert_service import start_alert_dispatcher_thread
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -33,6 +35,7 @@ configure_logging(settings.log_level)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     stop_event = start_worker_thread()
+    dispatcher_stop_event = start_alert_dispatcher_thread()
     poller_stop_event = start_poller_thread()
     pubsub_stop = asyncio.Event()
     pubsub_task = asyncio.create_task(
@@ -40,6 +43,7 @@ async def lifespan(app: FastAPI):
     )
     yield
     stop_event.set()
+    dispatcher_stop_event.set()
     poller_stop_event.set()
     pubsub_stop.set()
     await pubsub_task
@@ -68,6 +72,7 @@ app.include_router(alerts_router)
 app.include_router(resources_router)
 app.include_router(audit_router)
 app.include_router(metrics_router)
+app.include_router(command_router)
 
 
 @app.middleware("http")

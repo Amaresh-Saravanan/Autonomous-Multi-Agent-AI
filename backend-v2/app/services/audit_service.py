@@ -3,11 +3,11 @@ No update/delete method exists on this service — that is the enforcement
 of "append-only" at the application level."""
 
 import uuid
-from datetime import datetime, timezone
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app import clock
 from app.models.audit import ActorTypeEnum, AuditLog
 
 
@@ -23,7 +23,7 @@ def record(
     metadata: dict | None = None,
 ) -> AuditLog:
     entry = AuditLog(
-        timestamp=datetime.now(timezone.utc),
+        timestamp=clock.now(),
         actor_type=actor_type,
         actor_id=actor_id,
         agency_id=agency_id,

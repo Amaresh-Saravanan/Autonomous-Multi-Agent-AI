@@ -12,6 +12,7 @@ interface ChangePasswordFormProps {
   authToken?: string | null;
   variant?: "console" | "radar";
   submitLabel?: string;
+  showStrength?: boolean;
 }
 
 const STRENGTH_BAR_COLORS = ["#2a2e38", "#ff6b5e", "#f2c744", "#4ad18a", "#4ad18a"] as const;
@@ -24,6 +25,7 @@ export default function ChangePasswordForm({
   authToken,
   variant = "console",
   submitLabel,
+  showStrength,
 }: ChangePasswordFormProps) {
   const { token: contextToken, markPasswordChanged } = useAuth();
   const [current, setCurrent] = useState(initialCurrentPassword ?? "");
@@ -234,6 +236,13 @@ export default function ChangePasswordForm({
           />
         ))}
       </div>
+      {showStrength && (
+        <p aria-live="polite" className="text-[11px] text-console-on-surface-variant">
+          {next.length < 10
+            ? "Too short"
+            : ["Too short", "Weak", "Fair", "Good", "Strong"][rules.strengthSegments]}
+        </p>
+      )}
       <div className="flex flex-col gap-0.5 text-xs">
         <span className={rules.minLength ? "text-[#7fe3a6]" : "text-console-on-surface-variant"}>
           {rules.minLength ? "✓" : "○"} At least 10 characters
