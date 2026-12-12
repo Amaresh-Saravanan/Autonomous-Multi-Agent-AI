@@ -329,6 +329,7 @@ export default function MapPage() {
     { key: "all", label: "All" },
     { key: "critical", label: "Critical" },
     { key: "high", label: "High" },
+    { key: "medium", label: "Medium" },
     { key: "low", label: "Low" },
   ];
 
