@@ -1,8 +1,7 @@
 """Resource snapshot endpoint — matches V1's `/resources` for the frontend
 dashboard (Phase 25 compat) — plus the operator update used by the
 Resources page's details card, and adding, bulk-importing and removing
-resources so a deployment can hold its real hospitals and shelters instead
-of the dev seed.
+resources so a deployment holds its real hospitals and shelters.
 
 Operators add and remove their own agency's resources; admins may name any
 agency and use the bulk import."""

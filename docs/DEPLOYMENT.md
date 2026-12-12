@@ -75,7 +75,6 @@ Health checks: `/api/v1/health/live` (process up),
 | `NEXT_PUBLIC_API_BASE` | `https://<service>.onrender.com` |
 | `BACKEND_URL` | Same as above (server-side proxy routes) |
 | `CITIZEN_DEVICE_SECRET` | Same value as on Render |
-| `NEXT_PUBLIC_MOCK_DATA` | Remove it, or set to `false`, to use the real backend |
 
 Redeploy after changing `NEXT_PUBLIC_*` values (they are baked in at build).
 

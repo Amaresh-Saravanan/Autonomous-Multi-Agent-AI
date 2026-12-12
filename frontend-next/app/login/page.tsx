@@ -19,7 +19,6 @@ import TerminalStates, {
 } from "@/components/login/TerminalStates";
 import {
   LoginApiError,
-  MOCK_MODE,
   login as apiLogin,
   type LoginResult,
 } from "@/lib/api";
@@ -45,7 +44,7 @@ function formatCredentialError(attemptsLeft?: number): string {
 }
 
 function LoginPageContent() {
-  const { user, commitSession, loginDemo } = useAuth();
+  const { user, commitSession } = useAuth();
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -293,16 +292,6 @@ function LoginPageContent() {
     finishSignIn(updatedSession);
   }
 
-  function handleDemoSignIn(role: RoleId) {
-    if (!MOCK_MODE) return;
-    if (role !== selectedRole) {
-      setSelectedRole(role);
-      setFlashTick((n) => n + 1);
-    }
-    loginDemo(role, remember);
-    router.replace(nextParam ?? roleHomeRoute(role));
-  }
-
   if (user) return null;
 
   const activeMeta = ROLE_BY_ID[selectedRole];
@@ -374,7 +363,6 @@ function LoginPageContent() {
         <TerminalStates
           phase={phase}
           selectedRole={selectedRole}
-          mockMode={MOCK_MODE}
           email={email}
           password={password}
           remember={remember}
@@ -388,7 +376,6 @@ function LoginPageContent() {
           }}
           onRememberChange={setRemember}
           onSubmit={handleSubmit}
-          onDemoSignIn={handleDemoSignIn}
           errorState={errorState}
           expiredNextLabel={expiredNextLabel}
           isExpired={expiredParam}

@@ -211,7 +211,7 @@ export interface IncidentSummary {
   count: number;
   state: string | null;
   district: string | null;
-  // GET /incidents sends both; older mock fixtures don't, so they're optional.
+  // GET /incidents sends both; older records may not, so they're optional.
   severity?: number;
   status?: string; // DETECTED | ASSESSING | ACTIVE | CONTAINED | RESOLVED | CLOSED
 }

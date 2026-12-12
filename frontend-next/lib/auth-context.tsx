@@ -11,13 +11,9 @@ import {
 } from "react";
 import {
   AUTH_EXPIRED_EVENT,
-  MOCK_MODE,
-  demoLogin,
   login as apiLogin,
-  type DemoRole,
   type LoginResult,
 } from "./api";
-import DemoBanner from "@/components/DemoBanner";
 import type { CurrentUser } from "./types";
 
 interface AuthContextValue {
@@ -27,8 +23,6 @@ interface AuthContextValue {
   loginError: string | null;
   commitSession: (result: LoginResult, remember: boolean) => void;
   login: (email: string, password: string, remember?: boolean) => Promise<void>;
-  // Demo mode only (NEXT_PUBLIC_MOCK_DATA=true): signs in as a role with no backend.
-  loginDemo: (role: DemoRole, remember?: boolean) => void;
   logout: () => void;
   markPasswordChanged: (newAccessToken?: string) => void;
 }
@@ -202,15 +196,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [commitSession]
   );
 
-  const loginDemo = useCallback(
-    (role: DemoRole, remember = true) => {
-      if (!MOCK_MODE) return;
-      const result = demoLogin(role);
-      commitSession(result, remember);
-    },
-    [commitSession]
-  );
-
   const markPasswordChanged = useCallback(
     (newAccessToken?: string) => {
       if (newAccessToken) setToken(newAccessToken);
@@ -245,13 +230,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         loginError,
         commitSession,
         login,
-        loginDemo,
         logout,
         markPasswordChanged,
       }}
     >
       {children}
-      <DemoBanner />
     </AuthContext.Provider>
   );
 }

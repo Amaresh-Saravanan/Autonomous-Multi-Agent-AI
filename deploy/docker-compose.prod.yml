@@ -66,7 +66,6 @@ services:
       BACKEND_URL: http://backend:8001
       CITIZEN_DEVICE_ID: citizen-default
       CITIZEN_DEVICE_SECRET: ${CITIZEN_DEVICE_SECRET:?set CITIZEN_DEVICE_SECRET}
-      DEMO_INGEST_ENABLED: "false"
     depends_on:
       - backend
 

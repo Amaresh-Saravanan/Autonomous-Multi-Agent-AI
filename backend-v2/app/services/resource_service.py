@@ -1,9 +1,7 @@
-"""Resource snapshot + dev seed (Phase 10/15). Agents receive a plain-dict
-snapshot built here from persisted tables — they never import the ORM or
-query the DB directly (V1 problem #9). `seed_dev_resources` is a clearly
-marked development seed, not a production data path (the synthetic V1
-numbers survive only as documented fixtures, per the migration analysis'
-DISCARD list)."""
+"""Resource snapshot (Phase 10/15). Agents receive a plain-dict snapshot
+built here from persisted tables — they never import the ORM or query the
+DB directly (V1 problem #9). There is no sample data: every hospital,
+shelter, team and supply comes from what an agency enters."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -53,27 +51,3 @@ def _sum_supplies(rows) -> dict[str, int]:
         totals[r.category] = totals.get(r.category, 0) + r.quantity
     return totals
 
-
-def seed_dev_resources(db: Session, agency_id) -> None:
-    """ponytail: hardcoded synthetic coordinates, same as V1's resources.py.
-    Fine for a dev/demo seed; never called from production startup paths."""
-    coastal = Hospital(name="Coastal General", agency_id=agency_id, latitude=13.05, longitude=80.28,
-                       beds_total=120, beds_free=8, ambulances_total=2, ambulances_free=2)
-    city = Hospital(name="City General", agency_id=agency_id, latitude=13.09, longitude=80.25,
-                    beds_total=200, beds_free=45, ambulances_total=2, ambulances_free=2)
-    db.add_all([coastal, city])
-    db.flush()
-    db.add_all([
-        Ambulance(name="AMB-C1", agency_id=agency_id, hospital_id=coastal.id, latitude=13.05, longitude=80.28),
-        Ambulance(name="AMB-C2", agency_id=agency_id, hospital_id=coastal.id, latitude=13.05, longitude=80.28),
-        Ambulance(name="AMB-G1", agency_id=agency_id, hospital_id=city.id, latitude=13.09, longitude=80.25),
-        Ambulance(name="AMB-G2", agency_id=agency_id, hospital_id=city.id, latitude=13.09, longitude=80.25),
-        Shelter(name="Community Hall A", agency_id=agency_id, latitude=13.07, longitude=80.26, capacity=300, occupied=300),
-        Shelter(name="School Ground B", agency_id=agency_id, latitude=13.04, longitude=80.29, capacity=500, occupied=120),
-        RescueTeam(name="Rescue Team Alpha", agency_id=agency_id, latitude=13.06, longitude=80.27),
-        RescueTeam(name="Rescue Team Bravo", agency_id=agency_id, latitude=13.10, longitude=80.24),
-        Resource(name="Food units", category="food_units", agency_id=agency_id, quantity=5000, unit="unit"),
-        Resource(name="Water", category="water_liters", agency_id=agency_id, quantity=20000, unit="liters"),
-        Resource(name="Blankets", category="blankets", agency_id=agency_id, quantity=1500, unit="unit"),
-    ])
-    db.commit()

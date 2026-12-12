@@ -8,7 +8,6 @@ import {
   fetchAlertCounts,
   fetchAlertDeliveries,
   fetchAlerts,
-  MOCK_MODE,
   retryAlert,
   type AlertWindow,
 } from "@/lib/api";
@@ -17,7 +16,6 @@ import type { AlertCounts, AlertDeliveryRow, AlertItem, AlertSeverityLevel } fro
 import SeverityBadge from "./SeverityBadge";
 import AlertDetailPanel from "./AlertDetailPanel";
 
-const DEMO_AGENCY_ID = "city_emergency_mgmt";
 
 function HazardIconBox({ hazard, severity }: { hazard: string; severity: AlertSeverityLevel }) {
   const norm = hazard.toLowerCase();
@@ -194,7 +192,7 @@ export default function AlertsPage() {
     };
   }, [loadData]);
 
-  // Refresh in place on live WebSocket alerts (skipped when WS isn't firing in mock mode).
+  // Refresh in place on live WebSocket alerts.
   useEffect(() => {
     if (!firstFetchDoneRef.current) return;
     let active = true;
@@ -256,9 +254,6 @@ export default function AlertsPage() {
     const target = (alert.target_agency ?? "").toLowerCase();
     const agencyName = (alert.agency_name ?? "").toLowerCase();
     if (!target && !agencyName) return true;
-    if (MOCK_MODE) {
-      return target === DEMO_AGENCY_ID;
-    }
     return (
       userAgency === target ||
       userAgency === agencyName ||
