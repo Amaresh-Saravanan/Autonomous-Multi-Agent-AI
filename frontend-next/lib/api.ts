@@ -852,7 +852,6 @@ export async function undoRecommendation(
   if (!res.ok) throw new ApiError(`undo failed: ${res.status}`, res.status);
   return toRecommendation(await res.json());
 }
-}
 
 export async function decideRecommendation(
   token: string | null,
