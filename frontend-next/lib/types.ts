@@ -1,22 +1,65 @@
 export type RecommendationStatus = "pending" | "approved" | "rejected" | "overridden" | "expired";
 
+export interface EvidenceItem {
+  id: string;
+  label: string;
+}
+
+export interface RecipientItem {
+  id: string;
+  name: string;
+}
+
 export interface Recommendation {
   rec_id: string;
   incident_id: string;
   agent_id: string;
   action: string;
+  kind?: string;
+  title?: string;
+  summary?: string;
   rationale: string;
   confidence: number;
   severity: number;
   status: RecommendationStatus;
   created_at: string;
   evidence: string[];
+  evidenceItems?: EvidenceItem[];
+  recipients?: RecipientItem[];
+  decided_by?: string | null;
+  decided_at?: string | null;
+  reject_reason?: string | null;
   geo?: { type: "Point"; coordinates: [number, number] } | null;
   details?: Record<string, unknown> & {
     route_line?: [number, number][];
     blocked?: boolean;
   };
   target_agency?: string | null;
+}
+
+export interface SentAlert {
+  id: string;
+  incident_id: string;
+  level: string;
+  severity: number;
+  recipient: string;
+  message: string;
+  status: string;
+  created_at: string;
+}
+
+export interface ActivityItem {
+  id: string;
+  timestamp: string;
+  text: string;
+  actor?: string;
+}
+
+export interface CommandSummary {
+  hospital_beds: { free: number; total: number };
+  shelter_spaces: { free: number; total: number };
+  response_teams: { ready: number; dispatched: number };
+  ambulances: { available: number; total: number };
 }
 
 // V2: no inline `recommendations` — the socket carries the alert only;

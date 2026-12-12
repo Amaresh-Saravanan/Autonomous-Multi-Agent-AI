@@ -37,7 +37,10 @@ export default function ConsoleLayout({ children }: { children: ReactNode }) {
 
   return (
     <OperationsDataProvider>
-      <div className="flex h-screen w-screen flex-col overflow-hidden bg-console-surface-container-lowest">
+      <div
+        data-role={user.role}
+        className="flex h-screen w-screen flex-col overflow-hidden bg-console-surface-container-lowest"
+      >
         <ConsoleTopbar onMenuClick={() => setMobileNavOpen((v) => !v)} />
         <div className="flex flex-1 overflow-hidden">
           <Sidebar mobileOpen={mobileNavOpen} onClose={() => setMobileNavOpen(false)} />

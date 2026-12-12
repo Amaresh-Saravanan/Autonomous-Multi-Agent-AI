@@ -8,10 +8,12 @@
 import type { PollStatusMap } from "./api";
 import type {
   AccessRequest,
+  ActivityItem,
   AgencyOption,
   AgentHealth,
   AuditEntry,
   CitizenChatReply,
+  CommandSummary,
   Conflict,
   CitizenReport,
   IncidentForecast,
@@ -20,6 +22,7 @@ import type {
   MetricsSummary,
   Recommendation,
   ResourcesResponse,
+  SentAlert,
 } from "./types";
 
 export const INC_1 = "incident-demo-001"; // Chennai Central flood
@@ -35,79 +38,55 @@ function epoch(iso: string): number {
 
 export const MOCK_RECOMMENDATIONS: Recommendation[] = [
   {
-    rec_id: "rec-demo-ag1-1",
+    rec_id: "rec-demo-ag8-1",
     incident_id: INC_1,
-    agent_id: "AG-1",
-    action: "classify_disaster",
+    agent_id: "AG-8",
+    action: "situation_summary",
+    kind: "SITUATION SUMMARY",
+    title: "Flood event, Chennai",
+    summary:
+      "Active for 45 minutes and getting worse by 0.12 an hour. Running without an AI key, so this uses fixed rules.",
     rationale:
-      "Water level sensor WL-042 reading 2.8m, 1.4m above flood threshold. Classified as FLOOD; severity trending up.",
-    confidence: 0.91,
-    severity: 0.88,
-    status: "approved",
-    created_at: minutesAgo(48),
-    evidence: ["evt-wl042-014", "evt-wl042-015"],
+      "Flood event active 45 minutes. Severity trending up (+0.12/hr). AG-7 running on rule-based fallback (no LLM key).",
+    confidence: 0.7,
+    severity: 0.85,
+    status: "pending",
+    created_at: minutesAgo(12),
+    evidence: ["Water gauge WL-104 (2.8m)", "Satellite flood pass #21"],
+    evidenceItems: [
+      { id: "evt-wl104", label: "Water gauge WL-104 (2.8m)" },
+      { id: "evt-sat-021", label: "Satellite flood pass #21" },
+    ],
+    recipients: [
+      { id: "hosp-1", name: "City General Hospital" },
+      { id: "hosp-2", name: "Adyar Community Hospital" },
+    ],
     geo: { type: "Point", coordinates: [80.2707, 13.0827] },
     details: {},
     target_agency: null,
-  },
-  {
-    rec_id: "rec-demo-ag2-1",
-    incident_id: INC_1,
-    agent_id: "AG-2",
-    action: "assess_damage",
-    rationale: "Satellite pass 114 shows standing water across 3 city blocks; an estimated 120 structures affected.",
-    confidence: 0.78,
-    severity: 0.82,
-    status: "approved",
-    created_at: minutesAgo(42),
-    evidence: ["evt-sat-114-07"],
-    geo: { type: "Point", coordinates: [80.269, 13.081] },
-    details: {},
-    target_agency: null,
-  },
-  {
-    rec_id: "rec-demo-ag3-1",
-    incident_id: INC_1,
-    agent_id: "AG-3",
-    action: "dispatch_rescue_team",
-    rationale: "Two residential blocks isolated by flood water. Recommend water-rescue Team R-04 with boat support.",
-    confidence: 0.85,
-    severity: 0.9,
-    status: "pending",
-    created_at: minutesAgo(39),
-    evidence: ["evt-wl042-015", "evt-citizen-001"],
-    geo: { type: "Point", coordinates: [80.268, 13.078] },
-    details: {},
-    target_agency: "city_emergency_mgmt",
-  },
-  {
-    rec_id: "rec-demo-ag4-1",
-    incident_id: INC_1,
-    agent_id: "AG-4",
-    action: "alert_hospital",
-    rationale:
-      "Elevated risk of waterborne injury in the affected zone. City General Hospital (12 free beds) placed on standby.",
-    confidence: 0.8,
-    severity: 0.7,
-    status: "approved",
-    created_at: minutesAgo(36),
-    evidence: ["evt-sat-114-07", "evt-citizen-001"],
-    geo: { type: "Point", coordinates: [80.265, 13.07] },
-    details: {},
-    target_agency: "regional_health_dept",
   },
   {
     rec_id: "rec-demo-ag5-1",
     incident_id: INC_1,
     agent_id: "AG-5",
     action: "allocate_resources",
-    rationale: "Allocating 2 ambulances and 200 shelter beds to the affected zone.",
+    kind: "ALLOCATE RESOURCES",
+    title: "Send Water Rescue R-04 to Adyar",
+    summary:
+      "Adyar has the lowest bed count and the fastest rising water. R-04 is the nearest team that is free.",
+    rationale:
+      "Adyar has the lowest bed count and the fastest rising water. R-04 is the nearest team that is free.",
     confidence: 0.83,
     severity: 0.8,
     status: "pending",
-    created_at: minutesAgo(33),
-    evidence: ["evt-wl042-015"],
-    geo: { type: "Point", coordinates: [80.272, 13.075] },
+    created_at: minutesAgo(16),
+    evidence: ["Water gauge WL-104 (2.8m)", "Rescue Team R-04 ready"],
+    evidenceItems: [
+      { id: "evt-wl104", label: "Water gauge WL-104 (2.8m)" },
+      { id: "res-team-r04", label: "Rescue Team R-04 ready" },
+    ],
+    recipients: [{ id: "hosp-2", name: "Adyar Community Hospital" }],
+    geo: { type: "Point", coordinates: [80.268, 13.078] },
     details: {},
     target_agency: "city_emergency_mgmt",
   },
@@ -116,12 +95,21 @@ export const MOCK_RECOMMENDATIONS: Recommendation[] = [
     incident_id: INC_1,
     agent_id: "AG-6",
     action: "reroute_traffic",
-    rationale: "Main Road blocked by flood water; rerouting via the Anna Salai bypass.",
+    kind: "ROUTE OPTIMISATION",
+    title: "Plan the rescue route",
+    summary:
+      "The coast road is clear. The inland road is flooding, so teams should avoid it.",
+    rationale: "Main Road blocked by flood water; rerouting via the coastal bypass.",
     confidence: 0.76,
     severity: 0.75,
-    status: "approved",
-    created_at: minutesAgo(30),
-    evidence: ["evt-wl042-015"],
+    status: "pending",
+    created_at: minutesAgo(20),
+    evidence: ["Route blockage report #07", "Water gauge WL-104 (2.8m)"],
+    evidenceItems: [
+      { id: "evt-route-07", label: "Route blockage report #07" },
+      { id: "evt-wl104", label: "Water gauge WL-104 (2.8m)" },
+    ],
+    recipients: [{ id: "team-r04", name: "Water Rescue Team R-04" }],
     geo: { type: "Point", coordinates: [80.265, 13.079] },
     details: {
       route_line: [
@@ -131,21 +119,110 @@ export const MOCK_RECOMMENDATIONS: Recommendation[] = [
       ],
       blocked: true,
     },
+    target_agency: "city_emergency_mgmt",
+  },
+  {
+    rec_id: "rec-demo-ag4-1",
+    incident_id: INC_1,
+    agent_id: "AG-4",
+    action: "alert_hospital",
+    kind: "MEDICAL COORDINATION",
+    title: "Check hospital capacity",
+    summary:
+      "Two hospitals will fill within about 3 hours at the current rate. Ask City General to free beds.",
+    rationale:
+      "Two hospitals will fill within about 3 hours at the current rate. Ask City General to free beds.",
+    confidence: 0.64,
+    severity: 0.45,
+    status: "pending",
+    created_at: minutesAgo(24),
+    evidence: ["Adyar bed count (2 free)", "3h flood intake forecast"],
+    evidenceItems: [
+      { id: "res-hosp-02", label: "Adyar bed count (2 free)" },
+      { id: "evt-forecast", label: "3h flood intake forecast" },
+    ],
+    recipients: [{ id: "hosp-1", name: "City General Hospital" }],
+    geo: { type: "Point", coordinates: [80.265, 13.07] },
+    details: {},
+    target_agency: "city_emergency_mgmt",
+  },
+  {
+    rec_id: "rec-demo-ag3-1",
+    incident_id: INC_1,
+    agent_id: "AG-3",
+    action: "dispatch_rescue_team",
+    kind: "ALERT HOSPITALS",
+    title: "Warn City General Hospital",
+    summary:
+      "Sent at 10:41 after the first water-level reading crossed the limit.",
+    rationale: "Sent after the first water-level reading crossed the threshold.",
+    confidence: 0.81,
+    severity: 0.72,
+    status: "approved",
+    decided_by: "Demo Operator",
+    decided_at: minutesAgo(27),
+    created_at: minutesAgo(32),
+    evidence: ["Sensor reading WL-101", "Sensor reading WL-102"],
+    evidenceItems: [
+      { id: "evt-wl101", label: "Sensor reading WL-101" },
+      { id: "evt-wl102", label: "Sensor reading WL-102" },
+    ],
+    recipients: [{ id: "hosp-1", name: "City General Hospital" }],
+    geo: { type: "Point", coordinates: [80.272, 13.075] },
+    details: {},
+    target_agency: "city_emergency_mgmt",
+  },
+  {
+    rec_id: "rec-demo-ag2-1",
+    incident_id: INC_1,
+    agent_id: "AG-2",
+    action: "assess_damage",
+    kind: "SHELTER PLANNING",
+    title: "Open T. Nagar Community Hall",
+    summary:
+      "Rejected: the hall is not in the flood zone and has no extra demand yet.",
+    rationale: "Satellite pass 114 shows standing water across 3 city blocks.",
+    confidence: 0.52,
+    severity: 0.42,
+    status: "rejected",
+    decided_by: "Demo Operator",
+    decided_at: minutesAgo(34),
+    reject_reason: "Hall is outside the flood zone and has no extra demand yet.",
+    created_at: minutesAgo(42),
+    evidence: ["Shelter T. Nagar status", "3h shelter demand forecast"],
+    evidenceItems: [
+      { id: "res-shelter-02", label: "Shelter T. Nagar status" },
+      { id: "evt-forecast", label: "3h shelter demand forecast" },
+    ],
+    recipients: [{ id: "shelter-2", name: "T. Nagar Community Hall" }],
+    geo: { type: "Point", coordinates: [80.269, 13.081] },
+    details: {},
     target_agency: null,
   },
   {
-    rec_id: "rec-demo-ag8-1",
+    rec_id: "rec-demo-ag1-1",
     incident_id: INC_1,
-    agent_id: "AG-8",
-    action: "situation_summary",
+    agent_id: "AG-1",
+    action: "classify_disaster",
+    kind: "EVENT CLASSIFICATION",
+    title: "Confirm flood threshold breach",
+    summary:
+      "Water level sensor WL-042 reading 2.8m, 1.4m above flood threshold.",
     rationale:
-      "Flood event active 45 minutes. Severity trending up (+0.12/hr). AG-7 running on rule-based fallback (no LLM key).",
-    confidence: 0.7,
-    severity: 0.85,
-    status: "pending",
-    created_at: minutesAgo(27),
-    evidence: ["evt-wl042-014", "evt-sat-114-07"],
-    geo: null,
+      "Water level sensor WL-042 reading 2.8m, 1.4m above flood threshold. Classified as FLOOD; severity trending up.",
+    confidence: 0.91,
+    severity: 0.88,
+    status: "approved",
+    decided_by: "Demo Operator",
+    decided_at: minutesAgo(45),
+    created_at: minutesAgo(48),
+    evidence: ["Sensor WL-042 (2.8m)", "Historical surge baseline"],
+    evidenceItems: [
+      { id: "evt-wl042-014", label: "Sensor WL-042 (2.8m)" },
+      { id: "evt-wl042-015", label: "Historical surge baseline" },
+    ],
+    recipients: [{ id: "agency-1", name: "City Emergency Management" }],
+    geo: { type: "Point", coordinates: [80.2707, 13.0827] },
     details: {},
     target_agency: null,
   },
@@ -155,13 +232,22 @@ export const MOCK_RECOMMENDATIONS: Recommendation[] = [
     incident_id: INC_2,
     agent_id: "AG-1",
     action: "classify_disaster",
+    kind: "EARLY TRIAGE",
+    title: "Monitor Adyar squall line",
+    summary:
+      "Citizen report corroborated by Weather Station WS-04 (wind 42km/h, heavy rain).",
     rationale:
       "Citizen report corroborated by nearby Weather Station WS-04 (wind 42km/h, heavy rain). Classified as STORM; confidence low pending more sensor data.",
     confidence: 0.58,
-    severity: 0.45,
+    severity: 0.2,
     status: "pending",
     created_at: minutesAgo(95),
-    evidence: ["evt-citizen-002", "evt-ws04-003"],
+    evidence: ["Citizen wind report", "Weather station WS-04"],
+    evidenceItems: [
+      { id: "evt-citizen-002", label: "Citizen wind report" },
+      { id: "evt-ws04-003", label: "Weather station WS-04" },
+    ],
+    recipients: [{ id: "agency-1", name: "City Emergency Management" }],
     geo: { type: "Point", coordinates: [80.2565, 13.0012] },
     details: {},
     target_agency: null,
@@ -171,12 +257,19 @@ export const MOCK_RECOMMENDATIONS: Recommendation[] = [
     incident_id: INC_2,
     agent_id: "AG-6",
     action: "monitor_route",
+    kind: "ROUTE MONITORING",
+    title: "Keep Adyar bridge approach open",
+    summary: "Adyar bridge approach clear; no rerouting needed yet.",
     rationale: "Adyar bridge approach clear; no rerouting needed yet.",
     confidence: 0.6,
-    severity: 0.3,
+    severity: 0.22,
     status: "approved",
+    decided_by: "Demo Operator",
+    decided_at: minutesAgo(88),
     created_at: minutesAgo(90),
-    evidence: ["evt-citizen-002"],
+    evidence: ["Citizen wind report"],
+    evidenceItems: [{ id: "evt-citizen-002", label: "Citizen wind report" }],
+    recipients: [{ id: "team-m02", name: "Medical Response Team M-02" }],
     geo: { type: "Point", coordinates: [80.254, 13.003] },
     details: {
       route_line: [
@@ -493,3 +586,82 @@ export const MOCK_CITIZEN_CHAT_REPLY: CitizenChatReply = {
   sources: ["shelter-1"],
   language_fallback: false,
 };
+
+export const MOCK_ALERTS: SentAlert[] = [
+  {
+    id: "alert-demo-1",
+    incident_id: INC_1,
+    level: "CRITICAL",
+    severity: 0.88,
+    recipient: "City General Hospital",
+    message: "Flood warning · delivered",
+    status: "delivered",
+    created_at: minutesAgo(27),
+  },
+  {
+    id: "alert-demo-2",
+    incident_id: INC_1,
+    level: "HIGH",
+    severity: 0.72,
+    recipient: "Adyar Community Hospital",
+    message: "Heavy rain · not read yet",
+    status: "sent",
+    created_at: minutesAgo(16),
+  },
+  {
+    id: "alert-demo-3",
+    incident_id: INC_1,
+    level: "HIGH",
+    severity: 0.68,
+    recipient: "Chennai Central Relief Shelter",
+    message: "Prepare for arrivals · delivered",
+    status: "delivered",
+    created_at: minutesAgo(11),
+  },
+];
+
+export const MOCK_ACTIVITY: ActivityItem[] = [
+  {
+    id: "act-demo-1",
+    timestamp: minutesAgo(6),
+    text: "AG-7 ran on fixed rules because no AI key is set.",
+    actor: "AG-7",
+  },
+  {
+    id: "act-demo-2",
+    timestamp: minutesAgo(10),
+    text: "Open-Meteo reported a rising water level at the Adyar gauge.",
+    actor: "Open-Meteo",
+  },
+  {
+    id: "act-demo-3",
+    timestamp: minutesAgo(16),
+    text: "Alert to Adyar Community Hospital was sent.",
+    actor: "AG-4",
+  },
+];
+
+export function mockCommandSummary(resources: ResourcesResponse = MOCK_RESOURCES): CommandSummary {
+  const hospitals = resources.hospitals ?? [];
+  const bedsTotal = hospitals.reduce((s, h) => s + Number(h.capacity ?? h.beds_total ?? 0), 0);
+  const bedsFree = hospitals.reduce((s, h) => s + Number(h.free_beds ?? 0), 0);
+
+  const shelters = resources.shelters ?? [];
+  const shelterTotal = shelters.reduce((s, sh) => s + Number(sh.capacity ?? 0), 0);
+  const shelterOccupied = shelters.reduce((s, sh) => s + Number(sh.occupied ?? 0), 0);
+  const shelterFree = Math.max(0, shelterTotal - shelterOccupied);
+
+  const teams = resources.teams ?? [];
+  const teamsReady = teams.filter((t) => t.status === "standby" || t.status === "ready").length;
+  const teamsDispatched = Math.max(0, teams.length - teamsReady);
+
+  const ambulances = resources.ambulances ?? [];
+  const ambAvailable = ambulances.filter((a) => a.status === "available").length;
+
+  return {
+    hospital_beds: { free: bedsFree, total: bedsTotal },
+    shelter_spaces: { free: shelterFree, total: shelterTotal },
+    response_teams: { ready: teamsReady, dispatched: teamsDispatched },
+    ambulances: { available: ambAvailable, total: ambulances.length },
+  };
+}
