@@ -58,8 +58,10 @@ def test_supplies_are_edited_per_agency_and_summed(env):
     assert c.patch("/api/v1/resources/supplies/water", headers=env["op_b"], json={"quantity": 30}).json()["water"] == 150
     assert c.patch("/api/v1/resources/supplies/water", headers=env["op"], json={"quantity": -1}).status_code == 422
     assert c.patch("/api/v1/resources/supplies/<script>", headers=env["op"], json={"quantity": 1}).status_code in (404, 422)
-    log = db.query(AuditLog).filter_by(action="supply_update").first()
-    assert log.metadata_json["from"] == 0 and log.metadata_json["to"] == 120
+    # No ORDER BY: Postgres may return the rows in either order.
+    changes = sorted((log.metadata_json["from"], log.metadata_json["to"])
+                     for log in db.query(AuditLog).filter_by(action="supply_update"))
+    assert changes == [(0, 30), (0, 120)]
 
 
 def test_team_and_ambulance_assignment(env):
