@@ -22,7 +22,7 @@ from app.infrastructure.database import get_db
 from app.models.access import AccessRequest, AccessRequestKind, AccessRequestStatus
 from app.models.audit import ActorTypeEnum
 from app.models.security import Agency, Device, RoleEnum, User
-from app.security.auth import hash_password
+from app.security.auth import hash_password, revoke_sessions
 from app.security.devices import require_device
 from app.security.permissions import require_role
 from app.services.audit_service import record as audit_record
@@ -158,6 +158,7 @@ def approve(
             raise ValidationError("No active account for this email")
         existing.hashed_password = hash_password(temp_password)
         existing.must_change_password = True
+        revoke_sessions(existing)
         agency_id, action = existing.agency_id, "access_reset_approved"
 
     req.status = AccessRequestStatus.APPROVED

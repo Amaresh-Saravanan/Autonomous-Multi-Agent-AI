@@ -71,3 +71,74 @@ def get_login_limiter() -> LoginRateLimiter:
         s = get_settings()
         _limiter = LoginRateLimiter(max_attempts=s.login_max_attempts, window_seconds=s.login_window_seconds)
     return _limiter
+
+
+class SlidingWindowLimiter:
+    """Generic in-process limiter: at most `limit` hits per key per window.
+    Same ponytail as the login limiter (single instance; Redis when scaled)."""
+
+    def __init__(self, *, limit: int, window_seconds: float, monotonic=time.monotonic):
+        self.limit = limit
+        self.window = window_seconds
+        self._now = monotonic
+        self._lock = threading.Lock()
+        self._hits: dict[str, deque[float]] = defaultdict(deque)
+
+    def blocked(self, key: str) -> int | None:
+        """Seconds to wait if `key` is already at its limit, without
+        recording a hit."""
+        now = self._now()
+        with self._lock:
+            q = self._hits.get(key)
+            if not q:
+                return None
+            while q and now - q[0] >= self.window:
+                q.popleft()
+            if len(q) >= self.limit:
+                return max(1, int(self.window - (now - q[0]) + 0.999))
+        return None
+
+    def hit(self, key: str) -> int | None:
+        """Record a hit. Returns seconds to wait if over the limit (the hit
+        is then not counted), else None."""
+        now = self._now()
+        with self._lock:
+            q = self._hits[key]
+            while q and now - q[0] >= self.window:
+                q.popleft()
+            if len(q) >= self.limit:
+                return max(1, int(self.window - (now - q[0]) + 0.999))
+            q.append(now)
+            if len(self._hits) > 10_000:
+                for k in [k for k, v in self._hits.items() if not v]:
+                    self._hits.pop(k, None)
+        return None
+
+    def reset(self) -> None:
+        with self._lock:
+            self._hits.clear()
+
+
+DEVICE_FAILURES_PER_WINDOW = 10
+DEVICE_FAILURE_WINDOW_SECONDS = 300.0
+
+_device_requests: SlidingWindowLimiter | None = None
+_device_failures: SlidingWindowLimiter | None = None
+
+
+def get_device_request_limiter() -> SlidingWindowLimiter:
+    global _device_requests
+    if _device_requests is None:
+        _device_requests = SlidingWindowLimiter(limit=get_settings().device_requests_per_minute, window_seconds=60.0)
+    return _device_requests
+
+
+def get_device_failure_limiter() -> SlidingWindowLimiter:
+    """Wrong device secrets per (device id, IP): stops online guessing of a
+    device secret."""
+    global _device_failures
+    if _device_failures is None:
+        _device_failures = SlidingWindowLimiter(
+            limit=DEVICE_FAILURES_PER_WINDOW, window_seconds=DEVICE_FAILURE_WINDOW_SECONDS
+        )
+    return _device_failures

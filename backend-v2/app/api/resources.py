@@ -17,12 +17,14 @@ from sqlalchemy.orm import Session
 
 from app.infrastructure.database import get_db
 from app.models.audit import ActorTypeEnum
+from app.models.incident import Incident, IncidentStatusEnum
 from app.models.resource import (
     Ambulance,
     AmbulanceStatusEnum,
     Hospital,
     RescueTeam,
     RescueTeamStatusEnum,
+    Resource,
     Shelter,
 )
 from app.models.security import Agency, RoleEnum, User
@@ -180,6 +182,87 @@ def _current(category: str, row) -> int | str:
     return row.status.value
 
 
+class SupplyUpdate(BaseModel):
+    quantity: int = Field(ge=0, le=10_000_000)
+
+
+@router.patch("/supplies/{supply_category}")
+def update_supply(
+    supply_category: str,
+    body: SupplyUpdate,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role(RoleEnum.OPERATOR)),
+) -> dict:
+    """Set how much of one supply (water, food, medkits ...) the user's own
+    agency holds. Declared before the generic /{category}/{id} route so
+    "supplies" is not read as a resource category. Audited with the old
+    and new amount. Returns the new totals across agencies."""
+    category = supply_category.strip().lower()
+    if not category or len(category) > 50 or not category.replace("_", "").replace("-", "").isalnum():
+        raise HTTPException(status_code=422, detail="supply category must be letters, numbers, - or _")
+    row = db.scalar(select(Resource).where(Resource.agency_id == user.agency_id, Resource.category == category))
+    before = row.quantity if row else 0
+    if row is None:
+        row = Resource(name=category.replace("_", " ").title(), category=category, agency_id=user.agency_id,
+                       quantity=body.quantity, unit="unit")
+        db.add(row)
+    row.quantity = body.quantity
+    if body.quantity != before:
+        db.commit()
+        audit_record(db, actor_type=ActorTypeEnum.USER, actor_id=user.email, agency_id=user.agency_id,
+                     action="supply_update", metadata={"category": category, "from": before, "to": body.quantity})
+    return load_resource_snapshot(db)["supplies"]
+
+
+class AssignBody(BaseModel):
+    incident_id: uuid.UUID | None = None  # None releases the unit
+
+
+_ASSIGNED = {"teams": (RescueTeamStatusEnum.DEPLOYED, RescueTeamStatusEnum.AVAILABLE),
+             "ambulances": (AmbulanceStatusEnum.DISPATCHED, AmbulanceStatusEnum.AVAILABLE)}
+_CLOSED_INCIDENT = {IncidentStatusEnum.RESOLVED, IncidentStatusEnum.CLOSED}
+
+
+@router.post("/{category}/{resource_id}/assign")
+def assign_resource(
+    category: Literal["teams", "ambulances"],
+    resource_id: uuid.UUID,
+    body: AssignBody,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role(RoleEnum.OPERATOR)),
+) -> dict:
+    """Send a team or ambulance to an incident (it becomes deployed or
+    dispatched), or release it (incident_id null: back to available).
+    Same agency rule and audit as the status change."""
+    row = db.get(_MODELS[category], resource_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="resource not found")
+    if user.role != RoleEnum.ADMIN and row.agency_id != user.agency_id:
+        raise HTTPException(status_code=403, detail="resource belongs to another agency")
+    busy, free = _ASSIGNED[category]
+    before = {"status": row.status.value, "incident_id": str(row.assigned_incident_id) if row.assigned_incident_id else None}
+    if body.incident_id is None:
+        row.assigned_incident_id, row.status = None, free
+    else:
+        incident = db.get(Incident, body.incident_id)
+        if incident is None:
+            raise HTTPException(status_code=422, detail="incident_id doesn't match an incident")
+        if incident.status in _CLOSED_INCIDENT:
+            raise HTTPException(status_code=409, detail="this incident is already resolved")
+        if category == "ambulances" and row.status == AmbulanceStatusEnum.OFFLINE:
+            raise HTTPException(status_code=409, detail="this ambulance is offline")
+        row.assigned_incident_id, row.status = incident.id, busy
+    after = {"status": row.status.value, "incident_id": str(row.assigned_incident_id) if row.assigned_incident_id else None}
+    if after != before:
+        db.commit()
+        audit_record(db, actor_type=ActorTypeEnum.USER, actor_id=user.email, agency_id=row.agency_id,
+                     incident_id=row.assigned_incident_id or body.incident_id,
+                     action="resource_assigned" if body.incident_id else "resource_released",
+                     metadata={"category": category, "resource_id": str(row.id), "name": row.name,
+                               "from": before, "to": after})
+    return next(item for item in load_resource_snapshot(db)[category] if item["id"] == str(row.id))
+
+
 @router.patch("/{category}/{resource_id}")
 def update_resource(
     category: Category,
@@ -205,6 +288,8 @@ def update_resource(
             raise HTTPException(status_code=422, detail="status is required for this category")
         try:
             row.status = _STATUSES[category](body.status)
+            if row.status != _ASSIGNED[category][0]:
+                row.assigned_incident_id = None  # no longer out on an incident
         except ValueError:
             allowed = ", ".join(s.value for s in _STATUSES[category])
             raise HTTPException(status_code=422, detail=f"status must be one of: {allowed}") from None

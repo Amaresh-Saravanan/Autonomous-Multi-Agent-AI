@@ -27,11 +27,13 @@ from app.infrastructure.redis import RedisLike, get_redis_client
 from app.models.alert import Alert, AlertStatusEnum
 from app.models.notification import AgencyChannel, AlertDelivery, ChannelEnum, DeliveryStatusEnum
 from app.models.security import Agency
+from app.security.outbound import UnsafeUrlError, check_webhook_url
 from app.services.dispatch_schedule import get_dispatch_schedule
 
 logger = logging.getLogger("app.delivery")
 
 NO_RESPONSE = 0  # error_code when the target never answered (timeout, DNS, refused)
+BLOCKED_TARGET = -1  # error_code when the webhook URL is not a public https address
 
 
 class DeliveryError(Exception):
@@ -100,8 +102,15 @@ class HttpWebhookSender:
 
     def send(self, delivery: AlertDelivery, alert: Alert) -> None:
         try:
+            target = check_webhook_url(delivery.target or "")
+        except UnsafeUrlError as exc:
+            # Re-checked at send time: a hostname that now resolves to a
+            # private address must not be fetched (SSRF).
+            raise DeliveryError(BLOCKED_TARGET, str(exc)) from exc
+        try:
             resp = httpx.post(
-                delivery.target or "",
+                target,
+                follow_redirects=False,
                 json={"alert_id": str(alert.id), "incident_id": str(alert.incident_id),
                       "level": alert.level.value, "message": alert.message},
                 timeout=get_settings().webhook_timeout_seconds,
@@ -124,7 +133,11 @@ def _mask(target: str | None) -> str:
     if "@" in target:
         name, _, domain = target.partition("@")
         return f"{name[:1]}***@{domain}"
-    return target.split("?", 1)[0]
+    # A webhook path often is the secret (chat webhooks put the token in
+    # it), so only the scheme and host are shown.
+    scheme, sep, rest = target.partition("://")
+    host = rest.split("/", 1)[0].split("?", 1)[0].rsplit("@", 1)[-1]
+    return f"{scheme}://{host}/…" if sep and host else "-"
 
 
 def broadcast(alert: Alert, event_type: str, extra: dict | None = None,
@@ -225,7 +238,7 @@ def process_due(db: Session, redis_client: RedisLike | None = None) -> int:
             d.status, d.error_code, d.next_attempt_at = DeliveryStatusEnum.DELIVERED, None, None
         except DeliveryError as exc:
             d.error_code = exc.error_code
-            if d.attempt >= d.max_attempts:
+            if d.attempt >= d.max_attempts or exc.error_code == BLOCKED_TARGET:
                 d.status, d.next_attempt_at = DeliveryStatusEnum.FAILED, None
             else:
                 delay = settings.delivery_backoff_seconds * 2 ** (d.attempt - 1)

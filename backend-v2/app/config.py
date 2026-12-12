@@ -53,6 +53,21 @@ class Settings(BaseSettings):
 
     cors_origins: str = "http://localhost:3000"
 
+    # Security (OWASP ASVS V12/V13/V14). How many reverse proxies sit in front
+    # of the API and append to X-Forwarded-For: the client IP used by rate
+    # limits is the entry that many hops from the right. 0 = use the socket
+    # peer address. Render's edge adds one hop (render.yaml sets 1).
+    trusted_proxy_hops: int = 0
+    # Largest request body accepted (bytes). The biggest legitimate body is a
+    # 500-row resource import; 1 MiB leaves plenty of headroom.
+    max_body_bytes: int = 1_048_576
+    # Prometheus scrape token for /api/v1/health/metrics. Unset in production
+    # = the endpoint answers 404, so latency/route data isn't public.
+    metrics_token: str | None = None
+    # Device-credential callers (the Next.js citizen proxy) per minute, per
+    # device. Caps LLM spend and report floods even if the proxy is bypassed.
+    device_requests_per_minute: int = 120
+
     queue_backend: Literal["memory", "redis"] = "memory"
     # How long the worker's BRPOP blocks when the queue is empty. Only affects
     # idle Redis command volume (and shutdown latency), not job latency.

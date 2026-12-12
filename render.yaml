@@ -30,6 +30,10 @@ services:
         value: "20" # fewer idle Redis commands (Upstash bills per command)
       - key: CORS_ORIGINS
         sync: false # exact Vercel origin(s), comma-separated, no trailing slash
+      - key: TRUSTED_PROXY_HOPS
+        value: "1" # Render's proxy appends the client IP; check one login's audit IP after deploy
+      - key: METRICS_TOKEN
+        sync: false # optional: bearer token for /api/v1/health/metrics (off when empty)
       - key: POLLERS_ENABLED
         value: "true" # live USGS, GDACS and Open-Meteo feeds
       - key: POLL_INTERVAL_SECONDS

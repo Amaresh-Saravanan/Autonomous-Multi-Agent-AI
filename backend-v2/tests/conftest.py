@@ -61,8 +61,15 @@ def broadcasts(monkeypatch):
 @pytest.fixture(autouse=True)
 def _fresh_login_limiter():
     """Failed logins in one test must not rate-limit the next."""
-    from app.security.rate_limit import get_login_limiter
+    from app.security.rate_limit import (
+        get_device_failure_limiter,
+        get_device_request_limiter,
+        get_login_limiter,
+    )
 
-    get_login_limiter().reset()
+    limiters = (get_login_limiter(), get_device_failure_limiter(), get_device_request_limiter())
+    for limiter in limiters:
+        limiter.reset()
     yield
-    get_login_limiter().reset()
+    for limiter in limiters:
+        limiter.reset()

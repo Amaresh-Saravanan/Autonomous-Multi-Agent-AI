@@ -22,7 +22,7 @@ from app.errors import NotFoundError, ValidationError
 from app.infrastructure.database import get_db
 from app.models.audit import ActorTypeEnum
 from app.models.security import Agency, RoleEnum, User
-from app.security.auth import hash_password
+from app.security.auth import hash_password, revoke_sessions
 from app.security.permissions import require_permission
 from app.services.audit_service import record as audit_record
 
@@ -122,6 +122,10 @@ def update_user(user_id: uuid.UUID, body: UserUpdate, db: Session = Depends(get_
     if body.is_active is not None and body.is_active != user.is_active:
         changes["is_active"] = [user.is_active, body.is_active]
         user.is_active = body.is_active
+    if changes:
+        # A role, agency or active change must not wait for old tokens to
+        # expire: tokens issued before it stop working now.
+        revoke_sessions(user)
     db.commit()
     db.refresh(user)
     if changes:
@@ -137,6 +141,7 @@ def reset_password(user_id: uuid.UUID, db: Session = Depends(get_db), admin: Use
     temp_password = secrets.token_urlsafe(12)
     user.hashed_password = hash_password(temp_password)
     user.must_change_password = True
+    revoke_sessions(user)
     db.commit()
     _audit(db, admin, "user_password_reset", user)
     return {"email": user.email, "temporary_password": temp_password, "must_change_password": True}

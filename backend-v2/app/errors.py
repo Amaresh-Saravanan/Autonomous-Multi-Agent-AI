@@ -7,6 +7,7 @@ internal exception text leaked to the client.
 import logging
 
 from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 logger = logging.getLogger("app.errors")
@@ -101,6 +102,16 @@ def register_exception_handlers(app: FastAPI) -> None:
             logger.error("%s on %s: %s", exc.error_code, request.url.path, exc.message)
         headers = {"Retry-After": str(exc.details["retry_after_seconds"])} if isinstance(exc, RateLimitError) else None
         return JSONResponse(status_code=exc.status_code, content=_body(exc), headers=headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def _handle_validation(request: Request, exc: RequestValidationError) -> JSONResponse:
+        # FastAPI's default 422 body echoes the submitted value back ("input"),
+        # which for auth forms is a password. Keep where and why, drop what.
+        errors = [
+            {"loc": list(e.get("loc", ())), "msg": e.get("msg", "Invalid value"), "type": e.get("type", "value_error")}
+            for e in exc.errors()
+        ]
+        return JSONResponse(status_code=422, content={"detail": errors})
 
     @app.exception_handler(Exception)
     async def _handle_unexpected(request: Request, exc: Exception) -> JSONResponse:

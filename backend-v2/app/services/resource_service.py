@@ -31,16 +31,27 @@ def load_resource_snapshot(db: Session) -> dict:
         ],
         "teams": [
             {"id": str(t.id), "agency_id": str(t.agency_id), "name": t.name, "lat": t.latitude, "lon": t.longitude,
-             "status": t.status.value}
+             "status": t.status.value,
+             "assigned_incident_id": str(t.assigned_incident_id) if t.assigned_incident_id else None}
             for t in teams
         ],
         "ambulances": [
             {"id": str(a.id), "agency_id": str(a.agency_id), "name": a.name, "lat": a.latitude, "lon": a.longitude,
-             "status": a.status.value, "hospital_id": str(a.hospital_id) if a.hospital_id else None}
+             "status": a.status.value, "hospital_id": str(a.hospital_id) if a.hospital_id else None,
+             "assigned_incident_id": str(a.assigned_incident_id) if a.assigned_incident_id else None}
             for a in ambulances
         ],
-        "supplies": {r.category: r.quantity for r in supplies_rows},
+        "supplies": _sum_supplies(supplies_rows),
     }
+
+
+def _sum_supplies(rows) -> dict[str, int]:
+    """Total per category across agencies (several agencies may each hold
+    water or medkits; the old dict comprehension kept only the last row)."""
+    totals: dict[str, int] = {}
+    for r in rows:
+        totals[r.category] = totals.get(r.category, 0) + r.quantity
+    return totals
 
 
 def seed_dev_resources(db: Session, agency_id) -> None:
