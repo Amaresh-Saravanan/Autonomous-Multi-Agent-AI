@@ -47,6 +47,17 @@ function currentThemeIsLight(): boolean {
   return document.documentElement.getAttribute("data-theme") === "light";
 }
 
+function webgl2Available(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    const gl = canvas.getContext("webgl2");
+    gl?.getExtension("WEBGL_lose_context")?.loseContext();
+    return gl != null;
+  } catch {
+    return false;
+  }
+}
+
 function wrapMarker(inner: HTMLElement): HTMLElement {
   const host = document.createElement("div");
   host.appendChild(inner);
@@ -209,6 +220,13 @@ export default function MapView({
 
   useEffect(() => {
     if (!containerRef.current) return;
+    // MapLibre 6 needs WebGL2. Without it the constructor doesn't throw: it
+    // logs a GPUInitializationError and hands back a map with no renderer,
+    // which then crashes on the first marker or on remove(). Check first.
+    if (!webgl2Available()) {
+      queueMicrotask(() => setMapFailed(true));
+      return;
+    }
     let map: MaplibreMap;
     try {
       map = new MaplibreMap({
