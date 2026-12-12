@@ -2,8 +2,8 @@ export type SeverityClass = "critical" | "high" | "medium" | "low";
 
 export function severityClass(sev: number): SeverityClass {
   if (sev >= 0.85) return "critical";
-  if (sev >= 0.5) return "high";
-  if (sev >= 0.25) return "medium";
+  if (sev >= 0.65) return "high";
+  if (sev >= 0.4) return "medium";
   return "low";
 }
 
@@ -12,6 +12,20 @@ export const SEVERITY_COLOR: Record<SeverityClass, string> = {
   high: "var(--sev-high)",
   medium: "var(--sev-moderate)",
   low: "var(--sev-low)",
+};
+
+export const SEVERITY_LABEL: Record<SeverityClass, string> = {
+  critical: "Critical",
+  high: "High",
+  medium: "Medium",
+  low: "Low",
+};
+
+export const SEVERITY_GLYPH: Record<SeverityClass, string> = {
+  critical: "▲",
+  high: "↑",
+  medium: "◆",
+  low: "●",
 };
 
 export const SEVERITY_META: Record<
@@ -29,11 +43,29 @@ export const SEVERITY_META: Record<
 export default function SeverityBadge({
   level,
   compact = false,
+  inline = false,
+  suffix,
 }: {
   level: SeverityClass;
   compact?: boolean;
+  inline?: boolean;
+  suffix?: string;
 }) {
   const meta = SEVERITY_META[level];
+
+  if (inline) {
+    return (
+      <span
+        className="inline-flex shrink-0 items-center gap-1 font-console-label-caps text-[11px] font-semibold uppercase tracking-[0.08em]"
+        style={{ color: meta.color }}
+      >
+        <span aria-hidden="true">{meta.shape}</span>
+        <span>{meta.label}</span>
+        {suffix ? <span>· {suffix}</span> : null}
+      </span>
+    );
+  }
+
   return (
     <span
       aria-label={compact ? meta.label : undefined}

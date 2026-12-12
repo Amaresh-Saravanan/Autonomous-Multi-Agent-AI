@@ -14,12 +14,12 @@ import {
   API_BASE,
   MOCK_MODE,
   fetchActivity,
-  fetchAlerts,
-  fetchCitizenReports,
   fetchCommandSummary,
+  fetchCitizenReports,
   fetchIncidentState,
   fetchRecommendations,
   fetchResources,
+  fetchSentAlerts,
   fetchSeverityGeojson,
 } from "./api";
 import { INC_1 } from "./mock-fixtures";
@@ -48,6 +48,8 @@ interface OperationsDataValue {
   incidentState: IncidentState | null;
   citizenReports: CitizenReport[];
   wsStatus: string;
+  lastWsEventAt: number;
+  lastWsAlert: WsAlertsMessage | null;
   ingestRecommendations: (recs: Recommendation[]) => void;
   refreshCommandFeeds: () => Promise<void>;
   onIngested: (incidentId: string) => void;
@@ -66,6 +68,8 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
   const [incidentState, setIncidentState] = useState<IncidentState | null>(null);
   const [citizenReports, setCitizenReports] = useState<CitizenReport[]>([]);
   const [wsStatus, setWsStatus] = useState(MOCK_MODE ? "demo" : "connecting…");
+  const [lastWsEventAt, setLastWsEventAt] = useState<number>(() => Date.now());
+  const [lastWsAlert, setLastWsAlert] = useState<WsAlertsMessage | null>(null);
   const currentIncidentRef = useRef<string | null>(null);
 
   const ingestRecommendations = useCallback((recs: Recommendation[]) => {
@@ -88,7 +92,7 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
   const refreshCommandFeeds = useCallback(async () => {
     await Promise.allSettled([
       fetchCommandSummary(token).then(setCommandSummary),
-      fetchAlerts(token).then(setSentAlerts),
+      fetchSentAlerts(token).then(setSentAlerts),
       fetchActivity(token, 50).then(setActivityLog),
     ]);
   }, [token]);
@@ -168,6 +172,8 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
           return; // ignore malformed frames rather than killing the socket handler
         }
         currentIncidentRef.current = msg.incident_id;
+        setLastWsAlert(msg);
+        setLastWsEventAt(Date.now());
         // One failing refresh must not block the others.
         void Promise.allSettled([
           refreshRecommendations(),
@@ -221,6 +227,8 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
     incidentState,
     citizenReports,
     wsStatus,
+    lastWsEventAt,
+    lastWsAlert,
     ingestRecommendations,
     refreshCommandFeeds,
     onIngested,

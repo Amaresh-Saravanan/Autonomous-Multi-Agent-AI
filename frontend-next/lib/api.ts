@@ -1,24 +1,31 @@
 import type {
-  ActivityItem,
-  AgentHealth,
   AccessRequest,
+  ActivityItem,
   AgencyOption,
-  CommandSummary,
-  IncidentForecast,
+  AgentHealth,
+  AlertCounts,
+  AlertDeliveryRow,
+  AlertItem,
   AuditEntry,
   CitizenChatReply,
   CitizenReport,
+  CommandSummary,
   Conflict,
   CurrentUser,
+  EvidenceEntry,
   EvidenceItem,
+  IncidentForecast,
   IncidentState,
   IncidentSummary,
   MetricsSummary,
+  RecipientEntry,
   RecipientItem,
   Recommendation,
+  RecommendationCounts,
   RecommendationStatus,
   ResourcesResponse,
   SentAlert,
+  TrailEntry,
 } from "./types";
 import * as fx from "./mock-fixtures";
 
@@ -45,6 +52,9 @@ export const AUTH_EXPIRED_EVENT = "eoc:auth-expired";
 interface WireRecommendation {
   id: string;
   incident_id?: string;
+  incident?: string;
+  incident_code?: string;
+  source_summary?: string;
   agent_id: string;
   action?: string;
   kind?: string;
@@ -53,12 +63,16 @@ interface WireRecommendation {
   priority?: string;
   confidence: number;
   reasoning?: string;
+  rationale?: string;
   target_agency_id?: string | null;
   status: string;
   created_at: string;
   severity?: number;
-  evidence?: Array<string | { id?: string; label?: string }>;
-  recipients?: Array<{ id?: string; name?: string }>;
+  severity_score?: number;
+  evidence?: Array<string | EvidenceEntry>;
+  resources_used?: string | string[];
+  alternatives?: string;
+  recipients?: Array<RecipientEntry | { id?: string; name?: string; channel?: string }>;
   decided_by?: string | null;
   decided_at?: string | null;
   reject_reason?: string | null;
@@ -124,7 +138,7 @@ function humanizeAction(action: string | undefined): string {
 }
 
 function normalizeEvidence(
-  raw: Array<string | { id?: string; label?: string }> | undefined
+  raw: Array<string | EvidenceEntry> | undefined
 ): EvidenceItem[] {
   if (!Array.isArray(raw)) return [];
   return raw
@@ -132,19 +146,26 @@ function normalizeEvidence(
       if (typeof item === "string") return { id: item, label: item };
       const id = String(item.id ?? item.label ?? `ev-${idx}`);
       const label = String(item.label ?? item.id ?? `Evidence ${idx + 1}`);
-      return { id, label };
+      return {
+        id,
+        label,
+        source: item.source,
+        observed_at: item.observed_at,
+        weight: item.weight,
+      };
     })
     .filter((item) => item.label.length > 0);
 }
 
 function normalizeRecipients(
-  raw: Array<{ id?: string; name?: string }> | undefined,
+  raw: Array<{ id?: string; name?: string; channel?: string }> | undefined,
   fallbackAgencyId: string | null | undefined
 ): RecipientItem[] {
   if (Array.isArray(raw) && raw.length > 0) {
     return raw.map((r, idx) => ({
       id: String(r.id ?? `recp-${idx}`),
       name: String(r.name ?? r.id ?? "Target agency"),
+      channel: r.channel,
     }));
   }
   if (fallbackAgencyId) {
@@ -157,22 +178,32 @@ export function toRecommendation(w: WireRecommendation): Recommendation {
   const status = String(w.status ?? "pending").toLowerCase() as RecommendationStatus;
   const evidenceItems = normalizeEvidence(w.evidence);
   const recipients = normalizeRecipients(w.recipients, w.target_agency_id);
-  const text = w.summary ?? w.reasoning ?? "";
+  const text = w.rationale ?? w.summary ?? w.reasoning ?? "";
+  const incidentId = w.incident_id ?? w.incident ?? "";
   return {
     rec_id: w.id,
-    incident_id: w.incident_id ?? "",
+    incident_id: incidentId,
+    incident_code:
+      w.incident_code ?? w.incident ?? (incidentId.startsWith("INC-") ? incidentId : undefined),
+    source_summary: w.source_summary,
     agent_id: w.agent_id,
     action: w.action ?? w.title ?? "",
-    kind: w.kind ?? AGENT_KIND_FALLBACK[w.agent_id] ?? (w.action ? w.action.replace(/_/g, " ").toUpperCase() : "RECOMMENDATION"),
+    kind:
+      w.kind ??
+      AGENT_KIND_FALLBACK[w.agent_id] ??
+      (w.action ? w.action.replace(/_/g, " ").toUpperCase() : "RECOMMENDATION"),
     title: w.title ?? humanizeAction(w.action),
-    summary: text,
-    rationale: w.reasoning ?? text,
+    summary: w.summary ?? text,
+    rationale: w.rationale ?? w.reasoning ?? text,
     confidence: w.confidence ?? 0,
-    severity: w.severity ?? 0,
+    severity: w.severity_score ?? w.severity ?? 0,
     status: KNOWN_STATUSES.includes(status) ? status : "pending",
     created_at: utc(w.created_at),
     evidence: evidenceItems.map((e) => e.label),
     evidenceItems,
+    evidence_items: evidenceItems.length > 0 ? evidenceItems : undefined,
+    resources_used: w.resources_used,
+    alternatives: w.alternatives,
     recipients,
     decided_by: w.decided_by ?? null,
     decided_at: w.decided_at ? utc(w.decided_at) : null,
@@ -248,9 +279,10 @@ const clone = <T>(v: T): T => structuredClone(v);
 
 const mockStore = {
   recs: clone(fx.MOCK_RECOMMENDATIONS),
+  alertRecords: clone(fx.MOCK_ALERTS),
+  sentAlerts: clone(fx.MOCK_SENT_ALERTS),
   incidents: clone(fx.MOCK_INCIDENTS),
   reports: clone(fx.mockCitizenReports()),
-  alerts: clone(fx.MOCK_ALERTS),
   activity: clone(fx.MOCK_ACTIVITY),
   audit: clone(fx.MOCK_AUDIT_ENTRIES),
   access: clone(fx.MOCK_ACCESS_REQUESTS),
@@ -488,8 +520,10 @@ export async function fetchResources(token: string | null): Promise<ResourcesRes
 
 export async function fetchRecommendations(
   token: string | null,
-  filters?: { status?: string; severity?: string }
+  statusOrFilters?: RecommendationStatus | { status?: string; severity?: string }
 ): Promise<Recommendation[]> {
+  const filters =
+    typeof statusOrFilters === "string" ? { status: statusOrFilters } : statusOrFilters;
   if (MOCK_MODE) {
     return clone(
       mockStore.recs
@@ -507,6 +541,36 @@ export async function fetchRecommendations(
   const res = await authFetch(url, token);
   if (!res.ok) throw new Error(`recommendations fetch failed: ${res.status}`);
   return ((await res.json()) as WireRecommendation[]).map(toRecommendation);
+}
+
+export async function fetchRecommendationCounts(
+  token: string | null
+): Promise<RecommendationCounts> {
+  if (MOCK_MODE) {
+    const visible = mockStore.recs.filter((r) => visibleToDemo(token, r));
+    return {
+      pending: visible.filter((r) => r.status === "pending").length,
+      approved: visible.filter((r) => r.status === "approved").length,
+      rejected: visible.filter((r) => r.status === "rejected").length,
+    };
+  }
+  const res = await authFetch(`${API_BASE}/api/v1/recommendations/counts`, token);
+  if (!res.ok) throw new Error(`recommendation counts fetch failed: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchRecommendationTrail(
+  token: string | null,
+  recId: string
+): Promise<TrailEntry[]> {
+  if (MOCK_MODE) {
+    const rec = mockStore.recs.find((r) => r.rec_id === recId && visibleToDemo(token, r));
+    if (!rec) return [];
+    return clone(fx.mockTrailForRec(rec));
+  }
+  const res = await authFetch(`${API_BASE}/api/v1/recommendations/${recId}/trail`, token);
+  if (!res.ok) throw new Error(`recommendation trail fetch failed: ${res.status}`);
+  return res.json();
 }
 
 export async function fetchCommandSummary(token: string | null): Promise<CommandSummary> {
@@ -531,8 +595,8 @@ export async function fetchCommandSummary(token: string | null): Promise<Command
 
 function severityLevelFromScore(sev: number): string {
   if (sev >= 0.85) return "CRITICAL";
-  if (sev >= 0.5) return "HIGH";
-  if (sev >= 0.25) return "MEDIUM";
+  if (sev >= 0.65) return "HIGH";
+  if (sev >= 0.4) return "MEDIUM";
   return "LOW";
 }
 
@@ -540,30 +604,34 @@ function severityScoreFromLevel(level: string): number {
   const up = level.toUpperCase();
   if (up === "CRITICAL") return 0.9;
   if (up === "HIGH") return 0.7;
-  if (up === "MEDIUM" || up === "MODERATE") return 0.4;
+  if (up === "MEDIUM" || up === "MODERATE") return 0.45;
   return 0.2;
 }
 
-export async function fetchAlerts(token: string | null): Promise<SentAlert[]> {
+export async function fetchSentAlerts(token: string | null): Promise<SentAlert[]> {
   if (MOCK_MODE) {
-    return clone(mockStore.alerts).sort((a, b) => b.created_at.localeCompare(a.created_at));
+    return clone(mockStore.sentAlerts).sort((a, b) => b.created_at.localeCompare(a.created_at));
   }
   const res = await authFetch(`${API_BASE}/api/v1/alerts`, token);
   if (!res.ok) throw new Error(`alerts fetch failed: ${res.status}`);
   const rows = (await res.json()) as Array<Record<string, unknown>>;
   return rows
     .map((a) => {
-      const level = String(a.level ?? "HIGH");
+      const level = String(a.level ?? a.severity ?? "HIGH");
       return {
         id: String(a.id),
         incident_id: String(a.incident_id ?? ""),
         level,
         severity:
-          typeof a.severity === "number" ? a.severity : severityScoreFromLevel(level),
+          typeof a.severity === "number"
+            ? a.severity
+            : typeof a.severity_score === "number"
+              ? a.severity_score
+              : severityScoreFromLevel(level),
         recipient: String(
           a.recipient ?? a.agency_name ?? a.target_agency ?? "Target agency"
         ),
-        message: String(a.message ?? ""),
+        message: String(a.message ?? a.title ?? ""),
         status: String(a.status ?? "sent").toLowerCase(),
         created_at: utc(String(a.created_at ?? new Date().toISOString())),
       };
@@ -660,6 +728,19 @@ export async function fetchSeverityGeojson(token: string | null, incidentId: str
 // Writes
 // ---------------------------------------------------------------------------
 
+function syncLinkedAlertRecStatus(rec: Recommendation) {
+  mockStore.alertRecords.forEach((a) => {
+    if (a.recommendation_id === rec.rec_id) {
+      a.recommendation_status =
+        rec.status === "approved"
+          ? "Approved"
+          : rec.status === "rejected"
+            ? "Rejected"
+            : "Awaiting approval";
+    }
+  });
+}
+
 function applyMockDecision(
   token: string | null,
   recId: string,
@@ -680,7 +761,7 @@ function applyMockDecision(
     rec.decided_by = null;
     rec.decided_at = null;
     rec.reject_reason = null;
-    mockStore.alerts = mockStore.alerts.filter((a) => a.id !== `alert-rec-${recId}`);
+    mockStore.sentAlerts = mockStore.sentAlerts.filter((a) => a.id !== `alert-rec-${recId}`);
     mockStore.activity.unshift({
       id: `act-${Date.now()}-undo`,
       timestamp: nowIso,
@@ -689,6 +770,9 @@ function applyMockDecision(
     });
   } else {
     if (rec.status !== "pending") throw new Error(`${action} failed: 409`);
+    if (action === "reject" && (!reason || reason.trim().length < 3)) {
+      throw new ApiError("Reason required (3+ characters)", 422);
+    }
     rec.status = action === "approve" ? "approved" : "rejected";
     rec.decided_by = actorName;
     rec.decided_at = nowIso;
@@ -696,7 +780,7 @@ function applyMockDecision(
 
     if (action === "approve") {
       const recipientNames = (rec.recipients ?? []).map((r) => r.name).join(", ") || "Target agency";
-      mockStore.alerts.unshift({
+      mockStore.sentAlerts.unshift({
         id: `alert-rec-${recId}`,
         incident_id: rec.incident_id,
         level: severityLevelFromScore(rec.severity),
@@ -715,6 +799,7 @@ function applyMockDecision(
     });
   }
 
+  syncLinkedAlertRecStatus(rec);
   mockStore.audit.push({
     actor: demoActor(token),
     action,
@@ -735,7 +820,7 @@ export async function approveRecommendation(
   const res = await authFetch(`${API_BASE}/api/v1/recommendations/${recId}/approve`, token, {
     method: "POST",
   });
-  if (!res.ok) throw new Error(`approve failed: ${res.status}`);
+  if (!res.ok) throw new ApiError(`approve failed: ${res.status}`, res.status);
   return toRecommendation(await res.json());
 }
 
@@ -752,7 +837,7 @@ export async function rejectRecommendation(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ reason: trimmed }),
   });
-  if (!res.ok) throw new Error(`reject failed: ${res.status}`);
+  if (!res.ok) throw new ApiError(`reject failed: ${res.status}`, res.status);
   return toRecommendation(await res.json());
 }
 
@@ -764,18 +849,191 @@ export async function undoRecommendation(
   const res = await authFetch(`${API_BASE}/api/v1/recommendations/${recId}/undo`, token, {
     method: "POST",
   });
-  if (!res.ok) throw new Error(`undo failed: ${res.status}`);
+  if (!res.ok) throw new ApiError(`undo failed: ${res.status}`, res.status);
   return toRecommendation(await res.json());
+}
 }
 
 export async function decideRecommendation(
   token: string | null,
   recId: string,
   action: "approve" | "reject",
-  reason?: string
+  reason = "Rejected in command triage"
 ): Promise<Recommendation> {
-  if (action === "approve") return approveRecommendation(token, recId);
-  return rejectRecommendation(token, recId, reason ?? "Rejected by operator");
+  return action === "approve"
+    ? approveRecommendation(token, recId)
+    : rejectRecommendation(token, recId, reason);
+}
+
+// ---------------------------------------------------------------------------
+// Alerts center feed & delivery logs
+// ---------------------------------------------------------------------------
+
+export type AlertWindow = "24h" | "7d" | "30d";
+
+export interface AlertQueryFilters {
+  severity?: "critical" | "high" | "";
+  unacknowledged?: boolean;
+  delivery_failed?: boolean;
+  since?: AlertWindow;
+}
+
+function windowMs(since: AlertWindow = "24h"): number {
+  if (since === "7d") return 7 * 24 * 3600_000;
+  if (since === "30d") return 30 * 24 * 3600_000;
+  return 24 * 3600_000;
+}
+
+function inWindow(createdAt: string, since: AlertWindow = "24h"): boolean {
+  const ts = Date.parse(createdAt);
+  if (!Number.isFinite(ts)) return true;
+  return Date.now() - ts <= windowMs(since);
+}
+
+function alertHasFailure(a: AlertItem): boolean {
+  return a.channel_summaries.some((c) => c.status === "failed");
+}
+
+export async function fetchAlerts(
+  token: string | null,
+  filters: AlertQueryFilters = {}
+): Promise<AlertItem[]> {
+  if (MOCK_MODE) {
+    const since = filters.since ?? "24h";
+    return clone(
+      mockStore.alertRecords
+        .filter((a) => inWindow(a.created_at, since))
+        .filter((a) => !filters.severity || a.severity === filters.severity)
+        .filter((a) => !filters.unacknowledged || !a.acknowledged_by)
+        .filter((a) => !filters.delivery_failed || alertHasFailure(a))
+        .sort((a, b) => b.created_at.localeCompare(a.created_at))
+    );
+  }
+  const params = new URLSearchParams();
+  params.set("severity", filters.severity ?? "");
+  params.set("unacknowledged", filters.unacknowledged ? "true" : "");
+  params.set("delivery_failed", filters.delivery_failed ? "true" : "");
+  params.set("since", filters.since ?? "24h");
+  const res = await authFetch(`${API_BASE}/api/v1/alerts?${params.toString()}`, token);
+  if (!res.ok) throw new ApiError(`alerts fetch failed: ${res.status}`, res.status);
+  const rows = (await res.json()) as AlertItem[];
+  return rows.map((a) => ({ ...a, created_at: utc(a.created_at) }));
+}
+
+export async function fetchAlertCounts(
+  token: string | null,
+  since: AlertWindow = "24h"
+): Promise<AlertCounts> {
+  if (MOCK_MODE) {
+    const scoped = mockStore.alertRecords.filter((a) => inWindow(a.created_at, since));
+    return {
+      all: scoped.length,
+      critical: scoped.filter((a) => a.severity === "critical").length,
+      high: scoped.filter((a) => a.severity === "high").length,
+      unacknowledged: scoped.filter((a) => !a.acknowledged_by).length,
+      delivery_failed: scoped.filter((a) => alertHasFailure(a)).length,
+    };
+  }
+  const res = await authFetch(
+    `${API_BASE}/api/v1/alerts/counts?since=${encodeURIComponent(since)}`,
+    token
+  );
+  if (!res.ok) throw new ApiError(`alert counts fetch failed: ${res.status}`, res.status);
+  return res.json();
+}
+
+export async function fetchAlertDeliveries(
+  token: string | null,
+  alertId: string
+): Promise<AlertDeliveryRow[]> {
+  if (MOCK_MODE) {
+    const found = mockStore.alertRecords.find((a) => a.id === alertId);
+    return clone(found?.deliveries ?? []);
+  }
+  const res = await authFetch(`${API_BASE}/api/v1/alerts/${alertId}/deliveries`, token);
+  if (!res.ok) throw new ApiError(`deliveries fetch failed: ${res.status}`, res.status);
+  return res.json();
+}
+
+export async function acknowledgeAlert(
+  token: string | null,
+  alertId: string
+): Promise<AlertItem> {
+  if (MOCK_MODE) {
+    const alert = mockStore.alertRecords.find((a) => a.id === alertId);
+    if (!alert) throw new ApiError("acknowledge failed: 404", 404);
+    if (demoRole(token) === "viewer" && alert.target_agency !== DEMO_AGENCY_ID) {
+      throw new ApiError("Only the target agency can acknowledge this alert", 403);
+    }
+    const roleLabel = demoRole(token);
+    alert.acknowledged_by =
+      roleLabel === "viewer"
+        ? "Viewer · City Emergency"
+        : roleLabel === "operator"
+          ? "Demo Operator"
+          : "Demo Admin";
+    alert.acknowledged_at = new Date().toISOString();
+    mockStore.audit.push({
+      actor: demoActor(token),
+      action: "acknowledge_alert",
+      target: alertId,
+      before: { acknowledged_by: null },
+      after: { acknowledged_by: alert.acknowledged_by },
+      timestamp: alert.acknowledged_at,
+    });
+    return clone(alert);
+  }
+  const res = await authFetch(`${API_BASE}/api/v1/alerts/${alertId}/acknowledge`, token, {
+    method: "POST",
+  });
+  if (!res.ok) throw new ApiError(`acknowledge failed: ${res.status}`, res.status);
+  return res.json();
+}
+
+export async function retryAlert(
+  token: string | null,
+  alertId: string
+): Promise<{ alert: AlertItem; deliveries: AlertDeliveryRow[] }> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "operator", "retry");
+    const alert = mockStore.alertRecords.find((a) => a.id === alertId);
+    if (!alert) throw new ApiError("retry failed: 404", 404);
+    alert.deliveries = (alert.deliveries ?? []).map((row) =>
+      row.status === "delivered"
+        ? row
+        : {
+            ...row,
+            status: "delivered",
+            status_label: "Delivered",
+            status_code: 200,
+          }
+    );
+    alert.channel_summaries = alert.channel_summaries.map((ch) => {
+      if (ch.status === "ok") return ch;
+      if (ch.channel === "webhook") return { ...ch, label: "Webhook ✓", status: "ok" };
+      if (ch.channel === "email") {
+        const emailCount = alert.deliveries?.filter((d) => d.channel === "Email").length || 3;
+        return { ...ch, label: `Email ${emailCount}/${emailCount}`, status: "ok" };
+      }
+      return { ...ch, label: `${ch.channel} ✓`, status: "ok" };
+    });
+    return clone({ alert, deliveries: alert.deliveries });
+  }
+  const res = await authFetch(`${API_BASE}/api/v1/alerts/${alertId}/retry`, token, {
+    method: "POST",
+  });
+  if (!res.ok) throw new ApiError(`retry failed: ${res.status}`, res.status);
+  const body = await res.json();
+  if (body && Array.isArray(body.deliveries) && body.alert) {
+    return body;
+  }
+  const [alertList, deliveries] = await Promise.all([
+    fetchAlerts(token),
+    fetchAlertDeliveries(token, alertId),
+  ]);
+  const updated = alertList.find((a) => a.id === alertId);
+  if (!updated) throw new ApiError("alert missing after retry", 404);
+  return { alert: updated, deliveries };
 }
 
 // ---------------------------------------------------------------------------
