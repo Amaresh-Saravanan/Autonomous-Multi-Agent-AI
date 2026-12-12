@@ -287,6 +287,7 @@ const mockStore = {
   alertRecords: clone(fx.MOCK_ALERTS),
   sentAlerts: clone(fx.MOCK_SENT_ALERTS),
   incidents: clone(fx.MOCK_INCIDENTS),
+  resources: clone(fx.MOCK_RESOURCES),
   reports: clone(fx.mockCitizenReports()),
   activity: clone(fx.MOCK_ACTIVITY),
   audit: clone(fx.MOCK_AUDIT_ENTRIES),
@@ -514,7 +515,7 @@ export async function authFetch(
 // ---------------------------------------------------------------------------
 
 export async function fetchResources(token: string | null): Promise<ResourcesResponse> {
-  if (MOCK_MODE) return clone(fx.MOCK_RESOURCES);
+  if (MOCK_MODE) return clone(mockStore.resources);
   const res = await authFetch(`${API_BASE}/api/v1/resources`, token);
   if (!res.ok) throw new Error(`resources fetch failed: ${res.status}`);
   const body = (await res.json()) as ResourcesResponse;
@@ -579,7 +580,7 @@ export async function fetchRecommendationTrail(
 }
 
 export async function fetchCommandSummary(token: string | null): Promise<CommandSummary> {
-  if (MOCK_MODE) return fx.mockCommandSummary(fx.MOCK_RESOURCES);
+  if (MOCK_MODE) return fx.mockCommandSummary(mockStore.resources);
   const res = await authFetch(`${API_BASE}/api/v1/command/summary`, token);
   if (!res.ok) throw new Error(`command summary fetch failed: ${res.status}`);
   const body = (await res.json()) as Record<string, unknown>;
@@ -682,6 +683,7 @@ export async function fetchForecast(token: string | null, incidentId: string): P
 }
 
 export async function fetchTimeline(token: string | null, hours = 6): Promise<TimelineEvent[]> {
+  if (MOCK_MODE) return fx.mockTimeline(mockStore.incidents, hours);
   const res = await authFetch(`${API_BASE}/api/v1/incidents/timeline?hours=${hours}`, token);
   if (!res.ok) throw new Error(`timeline fetch failed: ${res.status}`);
   const body = (await res.json()) as { events: TimelineEvent[] };
@@ -1055,6 +1057,13 @@ export async function updateIncidentStatus(
   incidentId: string,
   status: IncidentStatus
 ): Promise<IncidentSummary> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "operator", "status change");
+    const inc = mockStore.incidents.find((i) => i.incident_id === incidentId);
+    if (!inc) throw new ApiError("status change failed: 404", 404);
+    inc.status = status;
+    return clone(inc);
+  }
   const res = await authFetch(`${API_BASE}/api/v1/incidents/${incidentId}/status`, token, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -1074,6 +1083,17 @@ export async function updateResource(
   id: string,
   change: ResourceUpdate
 ): Promise<ResourceItem> {
+  if (MOCK_MODE) {
+    requireDemoRole(token, "operator", "resource update");
+    const item = (mockStore.resources[category] ?? []).find((r) => r.id === id);
+    if (!item) throw new ApiError("resource update failed: 404", 404);
+    const capacity = Number(item.capacity ?? item.beds_total ?? 0);
+    const outOfRange = (n: number) => !Number.isInteger(n) || n < 0 || (capacity > 0 && n > capacity);
+    if ("free_beds" in change && outOfRange(change.free_beds)) throw new ApiError("resource update failed: 422", 422);
+    if ("occupied" in change && outOfRange(change.occupied)) throw new ApiError("resource update failed: 422", 422);
+    Object.assign(item, change);
+    return clone(item);
+  }
   const res = await authFetch(`${API_BASE}/api/v1/resources/${category}/${id}`, token, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
