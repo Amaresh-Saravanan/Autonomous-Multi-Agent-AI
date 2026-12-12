@@ -1,8 +1,10 @@
-import { BACKEND_URL, clientIp, deviceHeaders, json, rateLimited, readJson } from "@/lib/server/backend";
+import { BACKEND_URL, clientIp, deviceHeaders, json, rateLimited, readJson, rejectCrossSite } from "@/lib/server/backend";
 
 // Public citizen incident report (PRD SEC-4: reports are trust-scored by the
 // backend, never auto-acted on). Only the incident id is echoed back.
 export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   if (rateLimited(`report:${clientIp(request)}`, 5)) return json({ error: "rate_limited" }, 429);
 
   const body = await readJson(request);
