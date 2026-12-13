@@ -8,7 +8,6 @@ never rotates an existing secret.
 Environment:
   SEED_ADMIN_EMAIL      default admin@example.com
   SEED_ADMIN_PASSWORD   if unset, a random one is generated and printed ONCE
-  SEED_DEMO=1           also create an operator + viewer, demo resources
   SEED_DEVICES          comma list of source types to provision a device for
                         (default "citizen,iot")
   <TYPE>_DEVICE_SECRET  optional fixed secret for that device (e.g.
@@ -17,8 +16,7 @@ Environment:
 Generated secrets are shown once and stored only as argon2 hashes.
 
 With APP_ENV=production nothing is generated: SEED_ADMIN_EMAIL,
-SEED_ADMIN_PASSWORD and every <TYPE>_DEVICE_SECRET must be set, and
-SEED_DEMO is refused.
+SEED_ADMIN_PASSWORD and every <TYPE>_DEVICE_SECRET must be set.
 """
 
 import os
@@ -28,10 +26,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.infrastructure.database import session_scope
-from app.models.resource import Hospital
 from app.models.security import Agency, Device, RoleEnum, User
 from app.security.auth import hash_password
-from app.services.resource_service import seed_dev_resources
 
 AGENCIES = [
     ("City Emergency Management", "city_emergency_mgmt"),
@@ -72,10 +68,7 @@ def _device(db: Session, source_type: str, agency: Agency) -> tuple[str, str | N
 
 def _check_production_env(device_types: list[str]) -> None:
     """In production nothing may be generated-and-printed (it would land in
-    the host's logs) and no demo accounts may be created: every credential
-    must come from the environment. Names the missing variable, never a value."""
-    if os.environ.get("SEED_DEMO") == "1":
-        raise SystemExit("seed: SEED_DEMO=1 is not allowed when APP_ENV=production")
+    the host's logs): every credential must come from the environment. Names the missing variable, never a value."""
     required = ["SEED_ADMIN_EMAIL", "SEED_ADMIN_PASSWORD"] + [f"{t.upper()}_DEVICE_SECRET" for t in device_types]
     missing = [name for name in required if not os.environ.get(name)]
     if missing:
@@ -93,7 +86,6 @@ def run() -> None:
     admin_password = os.environ.get("SEED_ADMIN_PASSWORD")
     generated_password = admin_password is None
     admin_password = admin_password or secrets.token_urlsafe(16)
-    demo = os.environ.get("SEED_DEMO") == "1"
     device_types = [t.strip() for t in os.environ.get("SEED_DEVICES", "citizen,iot").split(",") if t.strip()]
 
     with session_scope() as db:
@@ -105,18 +97,6 @@ def run() -> None:
             print(f"admin user:   {admin_email}" + (f"  password: {admin_password}  (shown once)" if generated_password else ""))
         else:
             print(f"admin user:   {admin_email} already exists (unchanged)")
-
-        if demo:
-            for email, role, agency in [
-                ("operator@example.com", RoleEnum.OPERATOR, primary),
-                ("viewer@example.com", RoleEnum.VIEWER, agencies[1]),
-            ]:
-                pw = os.environ.get("SEED_DEMO_PASSWORD") or secrets.token_urlsafe(12)
-                if _user(db, email, pw, role, agency):
-                    print(f"demo user:    {email}  password: {pw}  (shown once)")
-            if not db.scalar(select(Hospital).limit(1)):
-                seed_dev_resources(db, primary.id)
-                print("demo data:    resources seeded")
 
         for source_type in device_types:
             device_id, created, generated = _device(db, source_type, primary)

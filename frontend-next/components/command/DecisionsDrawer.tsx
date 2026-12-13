@@ -13,7 +13,6 @@ interface DecisionsDrawerProps {
   recommendations: Recommendation[];
   selectedRecId: string | null;
   onSelectRec: (recId: string) => void;
-  mockMode: boolean;
 }
 
 export default function DecisionsDrawer({
@@ -24,7 +23,6 @@ export default function DecisionsDrawer({
   recommendations,
   selectedRecId,
   onSelectRec,
-  mockMode,
 }: DecisionsDrawerProps) {
   const counts = {
     all: recommendations.length,
@@ -71,9 +69,7 @@ export default function DecisionsDrawer({
   return (
     <section
       aria-label="All decisions"
-      className={`flex w-full flex-col overflow-hidden rounded-xl border border-[var(--cmd-border-strong)] bg-[color-mix(in_srgb,var(--cmd-surface)_96%,transparent)] shadow-2xl backdrop-blur-md lg:absolute lg:left-4 lg:right-[472px] lg:z-20 lg:w-auto ${
-        mockMode ? "lg:bottom-[44px]" : "lg:bottom-4"
-      } ${open ? "lg:h-[356px]" : "lg:h-[52px]"}`}
+      className={`flex w-full flex-col overflow-hidden rounded-xl border border-[var(--cmd-border-strong)] bg-[color-mix(in_srgb,var(--cmd-surface)_96%,transparent)] shadow-2xl backdrop-blur-md lg:absolute lg:left-4 lg:right-[472px] lg:z-20 lg:w-auto lg:bottom-4 ${open ? "lg:h-[356px]" : "lg:h-[52px]"}`}
     >
       <div className="flex flex-wrap items-center gap-2.5 border-b border-[var(--cmd-border)] px-3.5 py-2.5 lg:h-[52px] lg:flex-nowrap lg:py-0">
         <b className="text-[16px] text-console-on-surface">All decisions</b>

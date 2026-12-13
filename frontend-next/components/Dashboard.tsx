@@ -2,16 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  MOCK_MODE,
   approveRecommendation,
   rejectRecommendation,
   undoRecommendation,
 } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
-import { mockCommandSummary } from "@/lib/mock-fixtures";
+import { summarizeResources } from "@/lib/command-summary";
 import { useOperationsData } from "@/lib/operations-context";
 import MapView from "./MapView";
-import IngestForm from "./IngestForm";
 import type { LayersVisible } from "./LayersToggle";
 import ResourceSummaryTiles from "./command/ResourceSummaryTiles";
 import CommandQueuePanel, { type CommandPanelTab } from "./command/CommandQueuePanel";
@@ -49,7 +47,6 @@ export default function Dashboard() {
     severityGeojson,
     ingestRecommendations,
     refreshCommandFeeds,
-    onIngested,
   } = useOperationsData();
 
   const [layersVisible, setLayersVisible] = useState<LayersVisible>({
@@ -70,7 +67,6 @@ export default function Dashboard() {
   const [busyRecId, setBusyRecId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const [demoToolsOpen, setDemoToolsOpen] = useState(false);
 
   const drawerContainerRef = useRef<HTMLDivElement>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -132,7 +128,7 @@ export default function Dashboard() {
     () =>
       commandSummary ??
       (resources
-        ? mockCommandSummary(resources)
+        ? summarizeResources(resources)
         : {
             hospital_beds: { free: 0, total: 0 },
             shelter_spaces: { free: 0, total: 0 },
@@ -324,9 +320,6 @@ export default function Dashboard() {
             setDrawerPersisted(true);
             drawerContainerRef.current?.scrollIntoView({ behavior: "smooth" });
           }}
-          onToggleDemoTools={() => setDemoToolsOpen((v) => !v)}
-          demoToolsOpen={demoToolsOpen}
-          mockMode={MOCK_MODE}
         />
 
         <div ref={drawerContainerRef} className="lg:contents">
@@ -338,17 +331,10 @@ export default function Dashboard() {
             recommendations={orderedRecs}
             selectedRecId={effectiveSelectedId}
             onSelectRec={handleSelectFromListOrMap}
-            mockMode={MOCK_MODE}
           />
         </div>
       </div>
 
-      {/* Optional Demo Sensor popover from "DEMO TOOLS ▸" */}
-      {demoToolsOpen && user.role !== "viewer" && (
-        <div className="fixed right-4 bottom-14 z-40 lg:right-[472px] lg:bottom-16">
-          <IngestForm inline onIngested={onIngested} />
-        </div>
-      )}
 
       {/* Bottom toast */}
       {toast && (

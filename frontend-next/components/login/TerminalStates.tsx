@@ -5,7 +5,6 @@ import Link from "next/link";
 import ChangePasswordForm from "@/components/ChangePasswordForm";
 import type { LoginResult } from "@/lib/api";
 import {
-  ROLES,
   ROLE_BY_ID,
   formatCountdown,
   type RoleId,
@@ -26,7 +25,6 @@ export interface TerminalErrorState {
 interface TerminalStatesProps {
   phase: TerminalPhase;
   selectedRole: RoleId;
-  mockMode: boolean;
   email: string;
   password: string;
   remember: boolean;
@@ -34,7 +32,6 @@ interface TerminalStatesProps {
   onPasswordChange: (value: string) => void;
   onRememberChange: (value: boolean) => void;
   onSubmit: (e: FormEvent) => void;
-  onDemoSignIn: (role: RoleId) => void;
   errorState: TerminalErrorState | null;
   expiredNextLabel: string | null;
   isExpired: boolean;
@@ -80,54 +77,6 @@ function TerminalFooter() {
   );
 }
 
-function MockModeView({
-  selectedRole,
-  onDemoSignIn,
-}: {
-  selectedRole: RoleId;
-  onDemoSignIn: (role: RoleId) => void;
-}) {
-  return (
-    <div className="flex flex-1 flex-col">
-      <h2 className="mt-[26px] mb-1 text-[32px] leading-[40px] font-semibold">
-        Sign in
-      </h2>
-      <p className="mb-5 text-[#9aa0b0]">
-        Demo mode: pick a role. No account or password needed.
-      </p>
-      <div className="radar-ban i mt-0 mb-5" role="status">
-        <span aria-hidden="true">ⓘ</span>
-        <span>
-          Running in demo mode with fixture data. No backend connection required.
-        </span>
-      </div>
-      <div className="flex flex-col gap-3">
-        {ROLES.map((role) => {
-          const isSelected = role.id === selectedRole;
-          return (
-            <button
-              key={role.id}
-              type="button"
-              onClick={() => onDemoSignIn(role.id)}
-              className={isSelected ? "radar-go" : "radar-sec"}
-              style={{ "--acc": role.accent } as CSSProperties}
-            >
-              <span>Continue as demo {role.label}</span>
-              {isSelected && (
-                <span className="text-[22px]" aria-hidden="true">
-                  →
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-      <div className="mt-6 flex flex-1 flex-col">
-        <TerminalFooter />
-      </div>
-    </div>
-  );
-}
 
 function LockedView({
   lockRemaining,
@@ -329,12 +278,7 @@ export default function TerminalStates(props: TerminalStatesProps) {
         <span className="radar-chip">{chipLabel}</span>
       </div>
 
-      {props.mockMode ? (
-        <MockModeView
-          selectedRole={props.selectedRole}
-          onDemoSignIn={props.onDemoSignIn}
-        />
-      ) : props.phase === "locked" ? (
+      {props.phase === "locked" ? (
         <LockedView
           lockRemaining={props.lockRemaining}
           lockTotal={props.lockTotal}

@@ -23,9 +23,6 @@ interface CommandQueuePanelProps {
   onReject: (recId: string, reason: string) => Promise<void>;
   onUndo: (recId: string) => Promise<void>;
   onOpenDrawer: () => void;
-  onToggleDemoTools: () => void;
-  demoToolsOpen: boolean;
-  mockMode: boolean;
 }
 
 function formatClockTime(iso: string | null | undefined): string {
@@ -73,9 +70,6 @@ export default function CommandQueuePanel({
   onReject,
   onUndo,
   onOpenDrawer,
-  onToggleDemoTools,
-  demoToolsOpen,
-  mockMode,
 }: CommandQueuePanelProps) {
   const [rejectingId, setRejectingId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
@@ -93,7 +87,6 @@ export default function CommandQueuePanel({
   const selected = selectedRec ?? visibleQueue[0] ?? recommendations[0] ?? null;
 
   const canDecide = user.role === "admin" || user.role === "operator";
-  const canSeeDemoTools = user.role !== "viewer";
 
   const selectedUndoDeadline = selected ? undoDeadlines[selected.rec_id] : undefined;
   const undoSecondsLeft = selectedUndoDeadline
@@ -111,9 +104,7 @@ export default function CommandQueuePanel({
   return (
     <aside
       aria-label="Queue"
-      className={`flex w-full flex-col overflow-hidden rounded-xl border border-[var(--cmd-border-strong)] bg-[color-mix(in_srgb,var(--cmd-surface)_95%,transparent)] shadow-2xl backdrop-blur-md lg:absolute lg:top-4 lg:right-4 lg:z-20 lg:w-[440px] ${
-        mockMode ? "lg:bottom-[44px]" : "lg:bottom-4"
-      }`}
+      className={`flex w-full flex-col overflow-hidden rounded-xl border border-[var(--cmd-border-strong)] bg-[color-mix(in_srgb,var(--cmd-surface)_95%,transparent)] shadow-2xl backdrop-blur-md lg:absolute lg:top-4 lg:right-4 lg:z-20 lg:w-[440px] lg:bottom-4`}
     >
       {/* Tabs */}
       <div className="flex border-b border-[var(--cmd-border)]" role="tablist">
@@ -496,16 +487,6 @@ export default function CommandQueuePanel({
         >
           Show all in table ↓
         </button>
-        {canSeeDemoTools && (
-          <button
-            type="button"
-            onClick={onToggleDemoTools}
-            aria-expanded={demoToolsOpen}
-            className="cursor-pointer border-0 bg-transparent p-0 font-console-data-tabular text-[12px] tracking-[0.12em] text-console-outline hover:text-console-on-surface"
-          >
-            DEMO TOOLS {demoToolsOpen ? "▾" : "▸"}
-          </button>
-        )}
       </div>
     </aside>
   );

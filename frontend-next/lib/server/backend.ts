@@ -10,8 +10,8 @@ export const BACKEND_URL = (
   "http://localhost:8001"
 ).replace(/\/+$/, "");
 
-export function deviceHeaders(prefix: "CITIZEN" | "DEMO_IOT"): Record<string, string> | null {
-  const id = process.env[`${prefix}_DEVICE_ID`] ?? (prefix === "CITIZEN" ? "citizen-default" : "iot-default");
+export function deviceHeaders(prefix: "CITIZEN"): Record<string, string> | null {
+  const id = process.env[`${prefix}_DEVICE_ID`] ?? "citizen-default";
   const secret = process.env[`${prefix}_DEVICE_SECRET`];
   if (!secret) return null;
   return { "X-Device-Id": id, "X-Device-Secret": secret };

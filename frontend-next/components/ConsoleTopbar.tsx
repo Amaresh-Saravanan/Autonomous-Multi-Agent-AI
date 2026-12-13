@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bell, ChevronRight, LogOut, Menu } from "lucide-react";
-import { MOCK_MODE } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { useOperationsData } from "@/lib/operations-context";
 import ThemeToggle, { useAppTheme } from "./ThemeToggle";
@@ -158,45 +157,26 @@ export default function ConsoleTopbar({ onMenuClick }: { onMenuClick?: () => voi
       <div className="flex-1" />
 
       <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
-        {MOCK_MODE ? (
+        <span
+          role="status"
+          className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 font-console-data-tabular text-[11px] uppercase tracking-[0.08em]"
+          style={{
+            color: live ? "var(--sev-low)" : "var(--sev-moderate)",
+            borderColor: live ? "var(--sev-low)" : "var(--sev-moderate)",
+            background: `color-mix(in srgb, ${live ? "var(--sev-low)" : "var(--sev-moderate)"} 12%, transparent)`,
+          }}
+          suppressHydrationWarning
+        >
           <span
-            role="status"
-            className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 font-console-data-tabular text-[12px] tracking-[0.08em]"
+            className="inline-block h-[7px] w-[7px] rounded-full"
             style={{
-              color: "var(--sev-moderate)",
-              borderColor: "color-mix(in srgb, var(--sev-moderate) 60%, transparent)",
-              background: "color-mix(in srgb, var(--sev-moderate) 12%, transparent)",
+              background: "currentColor",
+              animation: live ? "livePulse 2.4s ease-out infinite" : undefined,
             }}
-          >
-            <span
-              className="inline-block h-[7px] w-[7px] rounded-full"
-              style={{ background: "var(--sev-moderate)" }}
-              aria-hidden="true"
-            />
-            DEMO
-          </span>
-        ) : (
-          <span
-            role="status"
-            className="inline-flex h-6 items-center gap-1.5 rounded-full border px-2.5 font-console-data-tabular text-[11px] uppercase tracking-[0.08em]"
-            style={{
-              color: live ? "var(--sev-low)" : "var(--sev-moderate)",
-              borderColor: live ? "var(--sev-low)" : "var(--sev-moderate)",
-              background: `color-mix(in srgb, ${live ? "var(--sev-low)" : "var(--sev-moderate)"} 12%, transparent)`,
-            }}
-            suppressHydrationWarning
-          >
-            <span
-              className="inline-block h-[7px] w-[7px] rounded-full"
-              style={{
-                background: "currentColor",
-                animation: live ? "livePulse 2.4s ease-out infinite" : undefined,
-              }}
-              aria-hidden="true"
-            />
-            {live ? "Live" : wsStatus}
-          </span>
-        )}
+            aria-hidden="true"
+          />
+          {live ? "Live" : wsStatus}
+        </span>
 
         <Link
           href="/alerts"

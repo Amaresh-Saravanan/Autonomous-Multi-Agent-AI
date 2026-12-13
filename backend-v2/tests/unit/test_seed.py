@@ -14,19 +14,23 @@ def test_seed_is_idempotent_and_creates_admin_and_devices(db, monkeypatch, capsy
     assert "already exists" in out  # second run changed nothing
 
 
-def test_dev_seed_includes_ambulances_in_snapshot(db):
-    from app.models.security import Agency
-    from app.services.resource_service import load_resource_snapshot, seed_dev_resources
+def test_snapshot_links_ambulances_to_their_hospital(db):
+    from app.models.resource import Ambulance, Hospital
+    from app.services.resource_service import load_resource_snapshot
 
     ag = Agency(name="A", code="A1")
     db.add(ag)
     db.commit()
-    seed_dev_resources(db, ag.id)
+    hosp = Hospital(name="H", agency_id=ag.id, latitude=13.0, longitude=80.2, beds_total=10, beds_free=2)
+    db.add(hosp)
+    db.flush()
+    db.add_all([Ambulance(name=f"AMB-{i}", agency_id=ag.id, hospital_id=hosp.id, latitude=13.0, longitude=80.2)
+                for i in range(2)])
+    db.commit()
     snap = load_resource_snapshot(db)
-    assert len(snap["ambulances"]) == 4
+    assert len(snap["ambulances"]) == 2
     assert {a["status"] for a in snap["ambulances"]} == {"available"}
-    hosp_ids = {h["id"] for h in snap["hospitals"]}
-    assert {a["hospital_id"] for a in snap["ambulances"]} == hosp_ids
+    assert {a["hospital_id"] for a in snap["ambulances"]} == {h["id"] for h in snap["hospitals"]}
 
 
 def test_production_seed_refuses_missing_credentials(db, monkeypatch, capsys):
@@ -44,23 +48,12 @@ def test_production_seed_refuses_missing_credentials(db, monkeypatch, capsys):
     assert "password:" not in capsys.readouterr().out
 
 
-def test_production_seed_refuses_demo_accounts(db, monkeypatch):
-    import pytest
-
-    monkeypatch.setenv("APP_ENV", "production")
-    monkeypatch.setenv("SEED_DEMO", "1")
-    with pytest.raises(SystemExit):
-        seed.run()
-    assert db.query(User).count() == 0
-
-
 def test_production_seed_with_env_credentials_prints_no_secrets(db, monkeypatch, capsys):
     monkeypatch.setenv("APP_ENV", "production")
     monkeypatch.setenv("SEED_ADMIN_EMAIL", "root@eoc.gov")
     monkeypatch.setenv("SEED_ADMIN_PASSWORD", "a-long-enough-password")
     monkeypatch.setenv("SEED_DEVICES", "citizen")
     monkeypatch.setenv("CITIZEN_DEVICE_SECRET", "env-provided-device-secret")
-    monkeypatch.delenv("SEED_DEMO", raising=False)
     seed.run()
     out = capsys.readouterr().out
     assert db.query(User).filter(User.role == RoleEnum.ADMIN).count() == 1

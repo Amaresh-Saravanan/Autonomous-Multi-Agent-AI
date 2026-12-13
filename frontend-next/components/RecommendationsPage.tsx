@@ -103,7 +103,7 @@ export default function RecommendationsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, token, tab]);
 
-  // Refresh in place on live WebSocket alerts (skipped in mock mode).
+  // Refresh in place on live WebSocket alerts.
   useEffect(() => {
     if (!firstLoadRef.current) return;
     let active = true;

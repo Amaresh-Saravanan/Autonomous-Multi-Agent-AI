@@ -96,7 +96,7 @@ function severityMarkerEl(sev: number, selected = false): HTMLElement {
 }
 
 // Incident pins take their severity colour when GET /incidents sends one
-// (the shape still allows it to be missing, e.g. old mock data), else a
+// (the shape still allows it to be missing, e.g. older records), else a
 // neutral ring. The selected pin is filled with the primary colour and gets a
 // dashed halo.
 function incidentMarkerEl(selected: boolean, sev?: number): HTMLElement {
