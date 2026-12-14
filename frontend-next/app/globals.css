@@ -1159,6 +1159,49 @@ body {
   margin-right: 8px;
 }
 
+/* Request access / reset password: "what happens next" panel */
+.radar-flow {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border: 1px solid color-mix(in srgb, var(--acc) 28%, #2a2e38);
+  background: rgba(10, 13, 22, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.radar-flow-item {
+  flex: 1;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  color: #8a90a0;
+  transition: color 240ms ease;
+}
+
+.radar-flow-item b {
+  display: block;
+  font-size: 14px;
+  line-height: 18px;
+  color: inherit;
+}
+
+.radar-flow-item .radar-sd {
+  margin-top: 1px;
+  font-size: 11px;
+}
+
+.radar-flow-item.is-done,
+.radar-flow-item.is-active {
+  color: #e1e2ec;
+}
+
+.radar-term.dense .radar-fld {
+  margin-bottom: 14px;
+}
+
 @media (min-width: 640px) {
   .radar-layout {
     padding: 32px 28px;
@@ -1193,6 +1236,12 @@ body {
   .radar-status {
     flex-direction: row;
     justify-content: space-between;
+  }
+
+  .radar-flow {
+    flex-direction: row;
+    gap: 18px;
+    padding: 16px 18px;
   }
 }
 
