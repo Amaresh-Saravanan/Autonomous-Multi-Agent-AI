@@ -4,13 +4,19 @@ here, not through the orchestrator chain (CLAUDE.md: it's request/response,
 not event-triggered)."""
 
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends
-from sqlalchemy import select
+from pydantic import BaseModel
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.agents.citizen_assistance.agent import CitizenAssistant
+from app import clock
 from app.agents.citizen_assistance.schemas import ChatRequest, ChatResponse
+from app.errors import NotFoundError
+from app.models.audit import ActorTypeEnum
+from app.services.audit_service import record as audit_record
 from app.infrastructure.llm import get_llm_service
 from app.infrastructure.database import get_db
 from app.models.citizen import CitizenReport
@@ -57,6 +63,41 @@ def list_reports(
             "confidence": r.verification_score,
             "flagged_for_review": r.flagged_for_review,
             "timestamp": r.created_at.isoformat(),
+            **_review(r),
         }
         for r in rows
     ]
+
+
+def _review(r: CitizenReport) -> dict:
+    return {"review_status": r.review_status or "pending", "reviewed_by": r.reviewed_by,
+            "reviewed_at": r.reviewed_at.isoformat() if r.reviewed_at else None}
+
+
+class ReviewBody(BaseModel):
+    status: Literal["verified", "dismissed", "pending"]
+
+
+@router.patch("/reports/{report_id}")
+def review_report(
+    report_id: uuid.UUID,
+    body: ReviewBody,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_role(RoleEnum.OPERATOR)),
+) -> dict:
+    """Operator marks a citizen report verified or dismissed (or back to
+    pending). Audited with the old and new status."""
+    report = db.scalar(select(CitizenReport).where(or_(CitizenReport.event_id == report_id,
+                                                        CitizenReport.id == report_id)))
+    if report is None:
+        raise NotFoundError("Report not found")
+    before = report.review_status or "pending"
+    if body.status != before:
+        report.review_status = body.status
+        report.reviewed_by = None if body.status == "pending" else user.email
+        report.reviewed_at = None if body.status == "pending" else clock.now()
+        db.commit()
+        audit_record(db, actor_type=ActorTypeEnum.USER, actor_id=user.email, agency_id=user.agency_id,
+                     incident_id=report.incident_id, action="citizen_report_reviewed",
+                     metadata={"report_id": str(report.event_id or report.id), "from": before, "to": body.status})
+    return {"event_id": str(report.event_id or report.id), **_review(report)}

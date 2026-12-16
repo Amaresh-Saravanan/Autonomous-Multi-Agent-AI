@@ -84,7 +84,8 @@ def build_event(feature: dict) -> tuple[WeatherEvent, str] | None:
     name = props.get("name") or props.get("eventname") or "unknown"
     alert = f"GDACS {props.get('alertlevel')} {props.get('eventtype')}: {name} ({severity.get('severitytext', '')})".strip()
 
-    event = WeatherEvent(location=name, alert=alert, lat=lat, lon=lon)
+    event = WeatherEvent(location=name, alert=alert, hazard=props.get("eventtype"), alert_level=alert_level,
+                         lat=lat, lon=lon)
     dedup_id = f"{props.get('eventtype')}:{props.get('eventid')}:{props.get('episodeid')}"
     return event, dedup_id
 

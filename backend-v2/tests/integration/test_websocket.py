@@ -23,7 +23,7 @@ def _make_user(db, role=RoleEnum.VIEWER):
 def test_ws_rejects_invalid_token(db):
     client = TestClient(app)
     with pytest.raises(Exception):
-        with client.websocket_connect("/ws/alerts?token=not-a-real-token"):
+        with client.websocket_connect("/ws/alerts", subprotocols=["bearer", "not-a-real-token"]):
             pass
 
 
@@ -32,8 +32,40 @@ def test_ws_accepts_valid_token_and_registers_connection(db):
     token = create_access_token(subject=str(user.id), role=user.role.value, agency_id=str(user.agency_id))
 
     client = TestClient(app)
-    with client.websocket_connect(f"/ws/alerts?token={token}"):
-        pass  # connection accepted without raising
+    with client.websocket_connect("/ws/alerts", subprotocols=["bearer", token]) as ws:
+        assert ws.accepted_subprotocol == "bearer"  # connection accepted without raising
+
+
+def test_ws_rejects_token_in_query_string(db):
+    """Tokens in URLs end up in access logs; only the header form works."""
+    user, _ = _make_user(db)
+    token = create_access_token(subject=str(user.id), role=user.role.value, agency_id=str(user.agency_id))
+    client = TestClient(app)
+    with pytest.raises(Exception):
+        with client.websocket_connect(f"/ws/alerts?token={token}"):
+            pass
+
+
+def test_ws_rejects_foreign_origin(db):
+    """Cross-site WebSocket hijacking: another site's page can't open it."""
+    user, _ = _make_user(db)
+    token = create_access_token(subject=str(user.id), role=user.role.value, agency_id=str(user.agency_id))
+    client = TestClient(app)
+    with pytest.raises(Exception):
+        with client.websocket_connect("/ws/alerts", subprotocols=["bearer", token],
+                                      headers={"Origin": "https://evil.example"}):
+            pass
+
+
+def test_ws_rejects_revoked_token(db):
+    user, _ = _make_user(db)
+    token = create_access_token(subject=str(user.id), role=user.role.value, agency_id=str(user.agency_id))
+    user.token_version = 1
+    db.commit()
+    client = TestClient(app)
+    with pytest.raises(Exception):
+        with client.websocket_connect("/ws/alerts", subprotocols=["bearer", token]):
+            pass
 
 
 def test_connection_manager_filters_broadcast_by_agency():

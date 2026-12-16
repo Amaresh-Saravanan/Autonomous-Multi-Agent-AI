@@ -2,7 +2,9 @@
 
 import uuid
 
-from sqlalchemy import Boolean, Float, ForeignKey, String, Text, Uuid
+from datetime import datetime
+
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base, TimestampMixin, UUIDPkMixin, enum_column
@@ -25,3 +27,9 @@ class CitizenReport(Base, UUIDPkMixin, TimestampMixin):
     claimed_severity: Mapped[float] = mapped_column(Float, default=0.5, server_default="0.5")
     flagged_for_review: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
     event_id: Mapped[uuid.UUID | None] = mapped_column(Uuid(as_uuid=True), ForeignKey("events.id"), nullable=True)
+    # Operator review (Citizens page): pending until someone verifies or
+    # dismisses the report. Reviewing never changes the incident by itself;
+    # it records a human judgement next to the trust score.
+    review_status: Mapped[str] = mapped_column(String(20), default="pending", server_default="pending")
+    reviewed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

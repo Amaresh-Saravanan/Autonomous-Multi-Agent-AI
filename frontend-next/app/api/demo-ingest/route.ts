@@ -1,4 +1,4 @@
-import { BACKEND_URL, deviceHeaders, json, readJson } from "@/lib/server/backend";
+import { BACKEND_URL, deviceHeaders, json, readJson, rejectCrossSite } from "@/lib/server/backend";
 
 // Demo "simulate a sensor" button. Off unless DEMO_INGEST_ENABLED=true, and
 // even then only an authenticated OPERATOR/ADMIN may use it — the caller's
@@ -6,6 +6,8 @@ import { BACKEND_URL, deviceHeaders, json, readJson } from "@/lib/server/backend
 // sensor credential is used. Never enable in a real production deployment.
 export async function POST(request: Request) {
   if (process.env.DEMO_INGEST_ENABLED !== "true") return json({ error: "not_found" }, 404);
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
 
   const auth = request.headers.get("authorization");
   if (!auth?.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);

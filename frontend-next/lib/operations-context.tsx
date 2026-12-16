@@ -146,11 +146,12 @@ export function OperationsDataProvider({ children }: { children: ReactNode }) {
     let closedByUs = false;
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     function connect() {
-      // V2: /ws/alerts requires the same JWT issued at login — the browser
-      // can't set a custom Authorization header on a WS handshake, so the
-      // token travels as a query param instead.
+      // V2: /ws/alerts requires the same JWT issued at login. A browser can't
+      // set an Authorization header on a WS handshake, so the token rides in the subprotocol header, not the URL, so it never
+      // lands in proxy or server access logs or browser history.
       ws = new WebSocket(
-        `${API_BASE.replace(/^http/, "ws")}/ws/alerts?token=${encodeURIComponent(activeToken)}`
+        `${API_BASE.replace(/^http/, "ws")}/ws/alerts`,
+        ["bearer", activeToken]
       );
       ws.onopen = () => setWsStatus("live");
       ws.onclose = (evt) => {

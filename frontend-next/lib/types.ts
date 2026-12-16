@@ -280,7 +280,13 @@ export interface CitizenReport {
   confidence: number;
   flagged_for_review: boolean;
   timestamp: string;
+  // Operator review: pending until someone verifies or dismisses it.
+  review_status?: ReviewStatus;
+  reviewed_by?: string | null;
+  reviewed_at?: string | null;
 }
+
+export type ReviewStatus = "pending" | "verified" | "dismissed";
 
 export interface ForecastHorizon {
   hours: number;

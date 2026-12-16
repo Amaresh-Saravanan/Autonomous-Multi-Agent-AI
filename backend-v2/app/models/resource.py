@@ -54,6 +54,10 @@ class Ambulance(Base, UUIDPkMixin, TimestampMixin):
     latitude: Mapped[float] = mapped_column(Float)
     longitude: Mapped[float] = mapped_column(Float)
     status: Mapped[AmbulanceStatusEnum] = mapped_column(enum_column(AmbulanceStatusEnum), default=AmbulanceStatusEnum.AVAILABLE)
+    # Incident this ambulance is dispatched to (Resources page "Assign").
+    assigned_incident_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("incidents.id"), nullable=True
+    )
 
 
 class RescueTeam(Base, UUIDPkMixin, TimestampMixin):
@@ -64,6 +68,10 @@ class RescueTeam(Base, UUIDPkMixin, TimestampMixin):
     latitude: Mapped[float] = mapped_column(Float)
     longitude: Mapped[float] = mapped_column(Float)
     status: Mapped[RescueTeamStatusEnum] = mapped_column(enum_column(RescueTeamStatusEnum), default=RescueTeamStatusEnum.AVAILABLE)
+    # Incident this team is deployed to (Resources page "Assign").
+    assigned_incident_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True), ForeignKey("incidents.id"), nullable=True
+    )
 
 
 class Resource(Base, UUIDPkMixin, TimestampMixin):

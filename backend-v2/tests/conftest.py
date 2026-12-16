@@ -56,3 +56,20 @@ def broadcasts(monkeypatch):
     recorder = _BroadcastRecorder()
     monkeypatch.setattr(delivery_service, "get_redis_client", lambda: recorder)
     return recorder
+
+
+@pytest.fixture(autouse=True)
+def _fresh_login_limiter():
+    """Failed logins in one test must not rate-limit the next."""
+    from app.security.rate_limit import (
+        get_device_failure_limiter,
+        get_device_request_limiter,
+        get_login_limiter,
+    )
+
+    limiters = (get_login_limiter(), get_device_failure_limiter(), get_device_request_limiter())
+    for limiter in limiters:
+        limiter.reset()
+    yield
+    for limiter in limiters:
+        limiter.reset()

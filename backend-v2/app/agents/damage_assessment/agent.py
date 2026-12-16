@@ -28,7 +28,7 @@ class DeterministicExposureEstimator:
 
 class DamageAssessmentAgent(BaseAgent):
     id = "AG-2"
-    triggers = frozenset({"iot", "satellite"})
+    triggers = frozenset({"iot", "weather", "satellite"})
 
     def __init__(self, estimator: DeterministicExposureEstimator | None = None):
         self._estimator = estimator or DeterministicExposureEstimator()

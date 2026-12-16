@@ -3,13 +3,14 @@
 import { useEffect, useState } from "react";
 import { Check, LogOut } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { logoutAll } from "@/lib/api";
+import AlertChannelsCard from "./AlertChannelsCard";
 import ChangePasswordForm from "./ChangePasswordForm";
 
 // Settings (tracker 3.11.6.11, UX_DESIGN §3.3), "cards" redesign (glass
 // look): profile, preferences (theme with preview tiles, command layout
-// reset), password change with a strength hint, and log out. Notification
-// preferences are still omitted: there is no backend for them, and alerts
-// are only shown in the console.
+// reset), password change with a strength hint, alert destinations (email
+// and webhooks per agency), log out, and sign out of every device.
 
 const GLASS =
   "rounded-2xl border border-[#8ea8ff]/20 bg-[#0c1328]/80 p-5 text-[#eef1ff] shadow-[0_12px_40px_rgba(0,0,0,0.45)] backdrop-blur-xl";
@@ -40,8 +41,19 @@ function Row({ label, value }: { label: string; value: string }) {
 }
 
 export default function SettingsPage() {
-  const { user, logout } = useAuth();
+  const { user, token, logout } = useAuth();
   const [theme, setTheme] = useState<Theme>("dark");
+  const [signOutError, setSignOutError] = useState<string | null>(null);
+
+  async function signOutEverywhere() {
+    if (!window.confirm("Sign out on every device, this one included?")) return;
+    try {
+      await logoutAll(token);
+      logout();
+    } catch {
+      setSignOutError("Couldn't sign out the other devices. Try again.");
+    }
+  }
 
   useEffect(() => {
     const stored = document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
@@ -124,10 +136,13 @@ export default function SettingsPage() {
           </section>
         </div>
 
-        <section className={GLASS}>
-          <h2 className="mb-3 text-sm font-semibold">Change password</h2>
-          <ChangePasswordForm showStrength />
-        </section>
+        <div className="flex flex-col gap-4">
+          <section className={GLASS}>
+            <h2 className="mb-3 text-sm font-semibold">Change password</h2>
+            <ChangePasswordForm showStrength />
+          </section>
+          <AlertChannelsCard />
+        </div>
       </div>
 
       <div className="mt-4">
@@ -138,6 +153,18 @@ export default function SettingsPage() {
         >
           <LogOut size={14} /> Log out
         </button>
+        <button
+          type="button"
+          onClick={signOutEverywhere}
+          className="ml-2 inline-flex min-h-9 items-center gap-1.5 rounded-xl border border-[#8ea8ff]/25 bg-white/5 px-4 text-xs font-medium hover:bg-white/10"
+        >
+          Sign out of all devices
+        </button>
+        {signOutError && (
+          <p role="alert" className="mt-2 text-xs text-[#fca5a5]">
+            {signOutError}
+          </p>
+        )}
       </div>
     </div>
   );

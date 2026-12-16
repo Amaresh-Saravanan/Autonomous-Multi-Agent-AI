@@ -1,4 +1,4 @@
-import { BACKEND_URL, clientIp, deviceHeaders, json, rateLimited, readJson } from "@/lib/server/backend";
+import { BACKEND_URL, clientIp, deviceHeaders, json, rateLimited, readJson, rejectCrossSite } from "@/lib/server/backend";
 
 // Public "forgot password" form. Always acknowledges identically (the backend
 // only queues a request when the account exists); an admin issues the
@@ -6,6 +6,8 @@ import { BACKEND_URL, clientIp, deviceHeaders, json, rateLimited, readJson } fro
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   if (rateLimited(`reset:${clientIp(request)}`, 5, 15 * 60_000)) return json({ error: "rate_limited" }, 429);
 
   const body = await readJson(request);

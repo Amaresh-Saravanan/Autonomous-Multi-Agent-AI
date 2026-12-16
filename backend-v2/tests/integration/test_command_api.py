@@ -211,6 +211,9 @@ def test_decisions_are_audited_and_listed_in_activity(world, now):
     c.post(f"{RECS}/{world['dispatch'].id}/approve", headers=world["op"])
     now["t"] += timedelta(seconds=5)
     c.post(f"{RECS}/{world['dispatch'].id}/undo", headers=world["op"])
+    # Distinct timestamps: rows written at the same instant have no defined
+    # order, and Postgres breaks the tie differently from SQLite.
+    now["t"] += timedelta(seconds=1)
     c.post(f"{RECS}/{world['summary'].id}/reject", headers=world["op"], json={"reason": "Duplicate of the 09:00 brief"})
     actions = [r.action for r in db.query(AuditLog).order_by(AuditLog.timestamp).all()
                if r.action.startswith("recommendation_")]

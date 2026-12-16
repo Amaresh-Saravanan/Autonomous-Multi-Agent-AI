@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import Script from "next/script";
+import { headers } from "next/headers";
 import {
   Geist,
   Geist_Mono,
@@ -47,7 +48,10 @@ export const metadata: Metadata = {
   description: "Autonomous multi-agent disaster-response command dashboard",
 };
 
-export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
+  // Per-request CSP nonce from proxy.ts (reading headers makes pages render
+  // per request, which a nonce needs).
+  const nonce = (await headers()).get("x-nonce") ?? undefined;
   return (
     <html
       lang="en"
@@ -62,6 +66,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
         <Script
           id="theme-init"
           strategy="beforeInteractive"
+          nonce={nonce}
           dangerouslySetInnerHTML={{
             __html: `try{var t=localStorage.getItem("theme");if(t)document.documentElement.setAttribute("data-theme",t);}catch(e){}`,
           }}

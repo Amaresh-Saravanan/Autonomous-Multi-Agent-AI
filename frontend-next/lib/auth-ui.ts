@@ -84,11 +84,20 @@ const PATH_LABELS: Array<[prefix: string, label: string]> = [
   ["/settings", "Settings"],
 ];
 
-/** Accept only relative in-app paths to prevent open redirects via ?next=. */
+// Only a path on this site may follow sign-in (OWASP unvalidated redirects).
+// Browsers drop tabs and newlines and treat "\" as "/", so "/\t/evil.com"
+// or "/\\evil.com" would leave the site: reject control characters and
+// backslashes anywhere, then confirm the URL stays on our origin.
 export function safeNextPath(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const trimmed = raw.trim();
-  if (!trimmed.startsWith("/") || trimmed.startsWith("//") || trimmed.startsWith("/\\")) {
+  if (!trimmed.startsWith("/") || trimmed.startsWith("//")) return null;
+  if (/[\\\u0000-\u001f\u007f]/.test(trimmed)) return null;
+  try {
+    const base = "https://app.invalid";
+    const url = new URL(trimmed, base);
+    if (url.origin !== base) return null;
+  } catch {
     return null;
   }
   if (trimmed === "/login" || trimmed.startsWith("/login?")) return null;

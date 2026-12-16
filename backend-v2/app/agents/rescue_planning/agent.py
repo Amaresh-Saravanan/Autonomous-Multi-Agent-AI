@@ -11,7 +11,9 @@ from app.models.agent import AgentStatusEnum
 
 class RescuePlanningAgent(BaseAgent):
     id = "AG-3"
-    triggers = frozenset({"iot"})
+    # weather: GDACS cyclones/floods and Open-Meteo readings now carry a real
+    # AG-1 severity; the MIN_DISPATCH_SEVERITY gate still holds back calm weather.
+    triggers = frozenset({"iot", "weather"})
 
     def execute(self, context: AgentContext) -> AgentResult:
         ag1 = context.blackboard.get("AG-1", {})

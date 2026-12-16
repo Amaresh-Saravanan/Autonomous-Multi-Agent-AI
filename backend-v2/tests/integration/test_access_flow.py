@@ -74,8 +74,12 @@ def test_admin_approves_signup_new_user_must_change_password(db):
                        json={"current_password": "wrong", "new_password": "a-new-strong-pass"}).status_code == 401
     assert client.post("/api/v1/auth/change-password", headers=h,
                        json={"current_password": temp, "new_password": "short"}).status_code == 422
-    assert client.post("/api/v1/auth/change-password", headers=h,
-                       json={"current_password": temp, "new_password": "a-new-strong-pass"}).status_code == 204
+    changed = client.post("/api/v1/auth/change-password", headers=h,
+                          json={"current_password": temp, "new_password": "a-new-strong-pass"})
+    assert changed.status_code == 200 and changed.json()["must_change_password"] is False
+    # The old session is signed out; the token returned with the change works.
+    assert client.get("/api/v1/auth/me", headers=h).status_code == 401
+    h = {"Authorization": f"Bearer {changed.json()['access_token']}"}
     assert client.get("/api/v1/incidents", headers=h).status_code == 200
     assert client.post("/api/v1/auth/login", json={"email": "op@example.org", "password": temp}).status_code == 401
     actions = {a.action for a in db.query(AuditLog).all()}

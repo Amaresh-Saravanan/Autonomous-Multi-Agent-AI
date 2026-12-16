@@ -4,9 +4,9 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Bot, Send, Sparkles } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
-import { fetchCitizenReports, postCitizenChat } from "@/lib/api";
+import { fetchCitizenReports, postCitizenChat, reviewCitizenReport } from "@/lib/api";
 import { relativeAge } from "@/lib/incident-format";
-import type { CitizenReport } from "@/lib/types";
+import type { CitizenReport, ReviewStatus } from "@/lib/types";
 
 // Citizen report review + AG-7 chat, "assistant first" redesign (glass look).
 // The AG-7 chat is the main panel on the left, now with a language choice
@@ -32,9 +32,10 @@ const SUGGESTIONS = [
   "How do I report a blocked road?",
 ];
 
-type Filter = "all" | "flagged" | "high-severity" | "low-trust";
+type Filter = "all" | "to-review" | "flagged" | "high-severity" | "low-trust";
 const FILTERS: { key: Filter; label: string; test: (r: CitizenReport) => boolean }[] = [
   { key: "all", label: "All", test: () => true },
+  { key: "to-review", label: "To review", test: (r) => (r.review_status ?? "pending") === "pending" },
   { key: "flagged", label: "Flagged", test: (r) => r.flagged_for_review },
   { key: "high-severity", label: "High severity", test: (r) => r.claimed_severity >= 0.7 },
   { key: "low-trust", label: "Low trust", test: (r) => r.confidence < 0.5 },
@@ -49,8 +50,11 @@ interface ChatMessage {
 }
 
 export default function CitizensPage() {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
+  const canReview = user?.role === "operator" || user?.role === "admin";
   const [reports, setReports] = useState<CitizenReport[]>([]);
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("all");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
@@ -78,6 +82,19 @@ export default function CitizensPage() {
       .filter(test)
       .sort((a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime());
   }, [reports, filter]);
+
+  async function review(eventId: string, status: ReviewStatus) {
+    setReviewing(eventId);
+    setReviewError(null);
+    try {
+      const out = await reviewCitizenReport(token, eventId, status);
+      setReports((prev) => prev.map((r) => (r.event_id === eventId ? { ...r, ...out } : r)));
+    } catch {
+      setReviewError("Couldn't save that review. Try again.");
+    } finally {
+      setReviewing(null);
+    }
+  }
 
   async function ask(raw: string) {
     const text = raw.trim();
@@ -266,6 +283,12 @@ export default function CitizensPage() {
                 <p className="sr-only">
                   claimed severity {r.claimed_severity.toFixed(2)} · trust {r.confidence.toFixed(2)}
                 </p>
+                <ReviewRow
+                  report={r}
+                  canReview={canReview}
+                  busy={reviewing === r.event_id}
+                  onReview={(status) => review(r.event_id, status)}
+                />
                 {r.incident_id && (
                   <Link
                     href={`/incidents/${encodeURIComponent(r.incident_id)}`}
@@ -278,6 +301,11 @@ export default function CitizensPage() {
             ))}
             {filtered.length === 0 && <p className="text-sm text-[#a9b4d6]">No reports match this filter.</p>}
           </div>
+          {reviewError && (
+            <p role="alert" className="mt-2 text-xs text-[#f87171]">
+              {reviewError}
+            </p>
+          )}
           <p className={`${CAPS} mt-3`}>Trust below 0.50 counts as low trust</p>
         </aside>
       </div>
@@ -296,6 +324,70 @@ function Meter({ label, value, tone }: { label: string; value: number; tone: str
       <div className="mt-1 h-1 overflow-hidden rounded-full bg-[#8ea8ff]/10">
         <div className="h-full rounded-full" style={{ width: `${pct}%`, background: tone }} />
       </div>
+    </div>
+  );
+}
+
+const REVIEW_TONE: Record<ReviewStatus, string> = {
+  pending: "text-[#a9b4d6]",
+  verified: "text-[#4ade80]",
+  dismissed: "text-[#f87171]",
+};
+
+// Verify or dismiss a report. Reviewing records a human judgement next to
+// the trust score; it never changes the incident by itself.
+function ReviewRow({
+  report,
+  canReview,
+  busy,
+  onReview,
+}: {
+  report: CitizenReport;
+  canReview: boolean;
+  busy: boolean;
+  onReview: (status: ReviewStatus) => void;
+}) {
+  const status = report.review_status ?? "pending";
+  return (
+    <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+      <span className={REVIEW_TONE[status]}>
+        {status === "pending" ? "Not reviewed" : `${status[0].toUpperCase()}${status.slice(1)}`}
+        {report.reviewed_by && status !== "pending" && <span className="text-[#6f7ba3]"> by {report.reviewed_by}</span>}
+      </span>
+      {canReview && (
+        <span className="flex gap-1.5">
+          {status !== "verified" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onReview("verified")}
+              className="rounded-full border border-[#4ade80]/40 px-2.5 py-0.5 text-[#4ade80] hover:bg-[#4ade80]/10 disabled:opacity-50"
+            >
+              Verify
+            </button>
+          )}
+          {status !== "dismissed" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onReview("dismissed")}
+              className="rounded-full border border-[#f87171]/40 px-2.5 py-0.5 text-[#f87171] hover:bg-[#f87171]/10 disabled:opacity-50"
+            >
+              Dismiss
+            </button>
+          )}
+          {status !== "pending" && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => onReview("pending")}
+              className="rounded-full border border-[#8ea8ff]/25 px-2.5 py-0.5 text-[#a9b4d6] hover:text-[#eef1ff] disabled:opacity-50"
+            >
+              Undo
+            </button>
+          )}
+        </span>
+      )}
     </div>
   );
 }

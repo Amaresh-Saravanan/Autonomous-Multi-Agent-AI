@@ -5,7 +5,8 @@ from pydantic import BaseModel, EmailStr, Field
 
 class LoginRequest(BaseModel):
     email: EmailStr
-    password: str
+    # Upper bound so a multi-megabyte "password" can't tie up argon2.
+    password: str = Field(min_length=1, max_length=256)
 
 
 class TokenResponse(BaseModel):

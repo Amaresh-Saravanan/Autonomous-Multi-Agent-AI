@@ -20,8 +20,11 @@ class ConnectionManager:
     def __init__(self):
         self._connections: dict[WebSocket, User] = {}
 
-    async def connect(self, websocket: WebSocket, user: User) -> None:
-        await websocket.accept()
+    async def connect(self, websocket: WebSocket, user: User, subprotocol: str | None = None) -> None:
+        if subprotocol:
+            await websocket.accept(subprotocol=subprotocol)
+        else:
+            await websocket.accept()
         self._connections[websocket] = user
 
     def disconnect(self, websocket: WebSocket) -> None:

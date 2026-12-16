@@ -7,7 +7,7 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    branch: deploy/live
+    branch: main
     rootDir: backend-v2
     dockerfilePath: ./Dockerfile
     dockerContext: .
@@ -30,14 +30,37 @@ services:
         value: "20" # fewer idle Redis commands (Upstash bills per command)
       - key: CORS_ORIGINS
         sync: false # exact Vercel origin(s), comma-separated, no trailing slash
+      - key: TRUSTED_PROXY_HOPS
+        value: "1" # Render's proxy appends the client IP; check one login's audit IP after deploy
+      - key: METRICS_TOKEN
+        sync: false # optional: bearer token for /api/v1/health/metrics (off when empty)
       - key: POLLERS_ENABLED
-        value: "false"
+        value: "true" # live USGS, GDACS and Open-Meteo feeds
       - key: POLL_INTERVAL_SECONDS
-        value: "300"
+        value: "900" # Open-Meteo updates every 15 min; lets Neon suspend between polls
+      - key: POLLER_POINTS
+        value: Erode:11.341:77.7172,Chennai:13.0827:80.2707,Mumbai:19.0760:72.8777
+      - key: ALERT_SWEEP_INTERVAL_SECONDS
+        value: "3600" # dispatcher only queries the DB when an alert is due
+      - key: LOGIN_MAX_ATTEMPTS
+        value: "5"
+      - key: LOGIN_WINDOW_SECONDS
+        value: "900"
       - key: POLLER_MIN_MAGNITUDE
         value: "2.5"
       - key: GROQ_API_KEY
-        sync: false # optional; leave empty for rule-based agents
+        sync: false # optional; empty = rule-based severity only, set = Groq on top of the rules
+      # Email alerts. Leave SMTP_HOST empty to log emails instead of sending.
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USERNAME
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
       # First-boot seed: one admin + the citizen device, all from env.
       - key: SEED_ON_START
         value: "1"

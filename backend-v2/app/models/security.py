@@ -4,7 +4,7 @@ import enum
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, String, Uuid
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, TimestampMixin, UUIDPkMixin, enum_column
@@ -51,6 +51,10 @@ class User(Base, UUIDPkMixin, TimestampMixin):
     agency_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), ForeignKey("agencies.id"), index=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, server_default="0")
+    # Carried in every JWT as "ver". Bumped on password change, role/agency
+    # change, deactivation, admin password reset and "sign out everywhere",
+    # which invalidates every token issued before (OWASP ASVS V3.3).
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
 
     agency: Mapped["Agency"] = relationship()
 

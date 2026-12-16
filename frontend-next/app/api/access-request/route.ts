@@ -1,4 +1,4 @@
-import { BACKEND_URL, clientIp, deviceHeaders, json, rateLimited, readJson } from "@/lib/server/backend";
+import { BACKEND_URL, clientIp, deviceHeaders, json, rateLimited, readJson, rejectCrossSite } from "@/lib/server/backend";
 
 // Public "request an account" form (SEC-1: an admin approves every account).
 // The backend always answers with the same acknowledgement, so this route
@@ -7,6 +7,8 @@ const ROLES = new Set(["OPERATOR", "VIEWER"]);
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export async function POST(request: Request) {
+  const blocked = rejectCrossSite(request);
+  if (blocked) return blocked;
   if (rateLimited(`access:${clientIp(request)}`, 5, 15 * 60_000)) return json({ error: "rate_limited" }, 429);
 
   const body = await readJson(request);
