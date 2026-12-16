@@ -26,6 +26,13 @@ class WeatherEvent(EventCreate):
     humidity_pct: float | None = None
     wind_speed_kmh: float | None = None
     alert: str | None = None
+    # Structured fields AG-1's rules score on (all optional; feeds fill what
+    # they actually measure, never a guess).
+    rain_mm_24h: float | None = Field(default=None, ge=0)
+    river_discharge_m3s: float | None = Field(default=None, ge=0)
+    river_discharge_ratio: float | None = Field(default=None, ge=0)
+    hazard: str | None = Field(default=None, max_length=40)
+    alert_level: str | None = Field(default=None, max_length=20)
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
 

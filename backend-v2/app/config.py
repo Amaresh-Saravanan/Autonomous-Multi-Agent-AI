@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     jwt_secret: str | None = None
     jwt_algorithm: str = "HS256"
     jwt_access_token_expire_minutes: int = 60
+    # Failed logins allowed per email + client IP inside the window before
+    # the API answers 429 (the per-IP limit is 6x this).
+    login_max_attempts: int = 5
+    login_window_seconds: float = 900.0
 
     # Command page: an approve/reject can be undone by the same user for this
     # long, and approval alerts are held (QUEUED) for the same window.
@@ -31,6 +35,10 @@ class Settings(BaseSettings):
     # How often the dispatcher thread publishes due alerts and runs due
     # email/webhook deliveries.
     alert_dispatch_interval_seconds: float = 5.0
+    # The dispatcher only queries the database when something is due (see
+    # services/dispatch_schedule.py). This is the safety-net full pass; keep
+    # it long so a scale-to-zero database (Neon free tier) can suspend.
+    alert_sweep_interval_seconds: float = 3600.0
     # Email/webhook delivery: attempts before a delivery is marked failed, and
     # the first retry delay (doubles per attempt).
     delivery_max_attempts: int = 3
@@ -55,10 +63,19 @@ class Settings(BaseSettings):
 
     log_level: str = "INFO"
 
+    # Email alerts. With no SMTP_HOST, emails are logged instead of sent.
+    smtp_host: str | None = None
+    smtp_port: int = 587
+    smtp_username: str | None = None
+    smtp_password: str | None = None
+    smtp_from: str | None = None
+    smtp_starttls: bool = True
+    smtp_timeout_seconds: float = 10.0
+
     map_provider: str = "leaflet"
 
     pollers_enabled: bool = False
-    poll_interval_seconds: int = 300
+    poll_interval_seconds: int = 900
     poller_min_magnitude: float = 2.5
     # "name:lat:lon,name:lat:lon,..." -- string, not list, so pydantic-settings
     # doesn't try to JSON-parse a plain CSV env var (see cors_origins above).

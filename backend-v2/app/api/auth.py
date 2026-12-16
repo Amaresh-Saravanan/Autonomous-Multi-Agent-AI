@@ -1,9 +1,9 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.orm import Session
 
 from app.infrastructure.database import get_db
 from app.models.security import User
-from app.errors import AuthenticationError, ValidationError
+from app.errors import AuthenticationError, RateLimitError, ValidationError
 from app.models.audit import ActorTypeEnum
 from app.schemas.auth import ChangePasswordRequest, LoginRequest, MeResponse, TokenResponse
 from app.security.auth import (
@@ -14,13 +14,25 @@ from app.security.auth import (
 )
 from app.services.audit_service import record as audit_record
 from app.security.jwt import create_access_token
+from app.security.rate_limit import get_login_limiter
 
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])
 
 
 @router.post("/login", response_model=TokenResponse)
-def login(body: LoginRequest, db: Session = Depends(get_db)) -> TokenResponse:
-    user = authenticate_user(db, body.email, body.password)
+def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)) -> TokenResponse:
+    limiter = get_login_limiter()
+    ip = request.client.host if request.client else "unknown"
+    wait = limiter.retry_after(body.email, ip)
+    if wait is not None:
+        raise RateLimitError("Too many failed sign-in attempts. Try again later.",
+                             details={"retry_after_seconds": wait})
+    try:
+        user = authenticate_user(db, body.email, body.password)
+    except AuthenticationError:
+        limiter.record_failure(body.email, ip)
+        raise
+    limiter.record_success(body.email, ip)
     token = create_access_token(
         subject=str(user.id), role=user.role.value, agency_id=str(user.agency_id)
     )

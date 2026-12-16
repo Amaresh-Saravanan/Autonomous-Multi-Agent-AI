@@ -35,7 +35,9 @@ class GreedyFallback:
 
 class ResourceAllocationAgent(BaseAgent):
     id = "AG-5"
-    triggers = frozenset({"iot"})
+    # weather: GDACS cyclones/floods and Open-Meteo readings now carry a real
+    # AG-1 severity; the MIN_DISPATCH_SEVERITY gate still holds back calm weather.
+    triggers = frozenset({"iot", "weather"})
 
     def __init__(self, strategy=None):
         self._strategy = strategy or GreedyFallback()

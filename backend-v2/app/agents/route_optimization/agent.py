@@ -11,7 +11,9 @@ from app.services.route_service import RoutingService
 
 class RouteOptimizationAgent(BaseAgent):
     id = "AG-6"
-    triggers = frozenset({"iot"})
+    # weather: GDACS cyclones/floods and Open-Meteo readings now carry a real
+    # AG-1 severity; the MIN_DISPATCH_SEVERITY gate still holds back calm weather.
+    triggers = frozenset({"iot", "weather"})
 
     def __init__(self, routing_service: RoutingService | None = None):
         self._routing = routing_service or RoutingService()
