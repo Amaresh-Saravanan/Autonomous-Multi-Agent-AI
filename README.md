@@ -61,6 +61,90 @@ npm run dev      # http://localhost:3000, connects to backend-v2
 For a production-style deploy (Docker Compose, TLS, env var reference), see
 `docs/archive/DEPLOYMENT.md`.
 
+### Run locally, step by step
+
+No database or keys needed: locally the backend uses a SQLite file and a dev-only
+JWT key. Needs Python 3.11+ and Node 22. Use one terminal for the backend and
+one for the frontend.
+
+**Backend** (from the repo root):
+
+macOS / Linux:
+
+```bash
+cd backend-v2
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+alembic upgrade head
+SEED_ADMIN_EMAIL=you@example.com python -m app.seed   # prints the admin password and citizen device secret once
+python -m pytest tests -q
+POLLERS_ENABLED=true python -m uvicorn app.main:app --reload --port 8001
+```
+
+Windows PowerShell:
+
+```powershell
+cd backend-v2
+py -m venv .venv
+.venv\Scripts\Activate.ps1
+pip install -r requirements.txt
+alembic upgrade head
+$env:SEED_ADMIN_EMAIL="you@example.com"; python -m app.seed
+python -m pytest tests -q
+$env:POLLERS_ENABLED="true"; python -m uvicorn app.main:app --reload --port 8001
+```
+
+Windows Command Prompt:
+
+```bat
+cd backend-v2
+py -m venv .venv
+.venv\Scripts\activate.bat
+pip install -r requirements.txt
+alembic upgrade head
+set SEED_ADMIN_EMAIL=you@example.com
+python -m app.seed
+python -m pytest tests -q
+set POLLERS_ENABLED=true
+python -m uvicorn app.main:app --reload --port 8001
+```
+
+Check it is up: <http://localhost:8001/api/v1/health/live>. `POLLERS_ENABLED`
+turns on the live USGS, GDACS and Open-Meteo feeds.
+
+**Frontend** (second terminal, from the repo root). Create
+`frontend-next/.env.local`, putting the device secret the seed printed in the
+last line.
+
+macOS / Linux:
+
+```bash
+cd frontend-next
+cat > .env.local <<'ENV'
+NEXT_PUBLIC_API_BASE=http://localhost:8001
+BACKEND_URL=http://localhost:8001
+CITIZEN_DEVICE_SECRET=paste-the-device-secret-here
+ENV
+npm ci
+npm run dev
+```
+
+Windows (Command Prompt):
+
+```bat
+cd frontend-next
+(echo NEXT_PUBLIC_API_BASE=http://localhost:8001& echo BACKEND_URL=http://localhost:8001& echo CITIZEN_DEVICE_SECRET=paste-the-device-secret-here)> .env.local
+npm ci
+npm run dev
+```
+
+In PowerShell, run that `(echo ...)> .env.local` line through `cmd /c "..."`,
+or create the file in your editor.
+
+Open <http://localhost:3000> and sign in with the seeded email and the printed
+password; you are asked to set your own password on first sign-in.
+
 ## Folder map
 
 | Path | What it is |
